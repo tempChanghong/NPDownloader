@@ -1,0 +1,281 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace NPDownloader.App
+{
+    public partial class MainWindow : Window
+    {
+        private static readonly Brush Waiting = new SolidColorBrush(Color.FromRgb(246, 204, 121));
+        private static readonly Brush Ready = new SolidColorBrush(Color.FromRgb(147, 225, 179));
+        private static readonly Brush Attention = new SolidColorBrush(Color.FromRgb(255, 180, 168));
+        private const string VerifiedIdPrefix = "已验证编号 ";
+        private const string ServiceAddressPrefix = "学校服务地址 ";
+        private readonly CancellationTokenSource _lifetime = new();
+        private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
+        private HostUpdate? _current;
+        private string? _error;
+        private DateTime? _lastCheck;
+        private bool _reading, _consenting, _recovering;
+        private bool _checkingConsent;
+
+        public MainWindow()
+        {
+            InitializeComponent();
+            _poll.Tick += async (_, _) => await ReadAsync();
+            Loaded += async (_, _) => { _poll.Start(); await ReadAsync(); };
+            Closed += (_, _) =>
+            {
+                _poll.Stop();
+                _lifetime.Cancel();
+                _lifetime.Dispose();
+            };
+        }
+
+        private async void RefreshClicked(object sender, RoutedEventArgs e) => await ReadAsync();
+
+        private async Task ReadAsync()
+        {
+            if (_reading || _consenting) return;
+            var token = _lifetime.Token;
+            _reading = true;
+            RenderStatus();
+            try
+            {
+                _current = await HostPipe.GetAsync(null, token);
+                _error = null;
+                if (_checkingConsent)
+                {
+                    SetFeedback(_current.LocalConsent ? null : "已重新读取本机状态，未看到有效的本机同意。");
+                    _checkingConsent = false;
+                }
+            }
+            catch (UpdatePipeException ex)
+            {
+                _current = null;
+                _error = ex.Code;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            finally
+            {
+                _reading = false;
+                if (!token.IsCancellationRequested)
+                {
+                    _lastCheck = DateTime.Now;
+                    RenderStatus();
+                }
+            }
+        }
+
+        private async void ConsentClicked(object sender, RoutedEventArgs e)
+        {
+            if (_consenting || _reading || _current is not { EnrollmentId: { } id } update || !CanConsent(update))
+                return;
+            var token = _lifetime.Token;
+            _consenting = true;
+            SetFeedback(null);
+            RenderStatus();
+            try
+            {
+                var accepted = await HostPipe.GetAsync(id, token);
+                if (accepted.EnrollmentId != id || !accepted.LocalConsent) throw new UpdatePipeException("CONSENT_CHANGED");
+                _current = accepted;
+                _error = null;
+            }
+            catch (UpdatePipeException error)
+            {
+                _current = null;
+                _error = error.Code == "HOST_UNVERIFIED" ? error.Code : null;
+                _checkingConsent = _error is null && error.Code != "INVITATION_CHANGED";
+                SetFeedback(_error is not null ? "未发送纳管同意。请核对已安装的 NPEduTools 后刷新。"
+                    : _checkingConsent ? "本机同意结果尚待核对，正在重新读取学校邀请。"
+                    : "学校邀请可能已变化，请在已安装的 NPDownloader 中核对后再试。");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            finally
+            {
+                _consenting = false;
+                if (!token.IsCancellationRequested) RenderStatus();
+            }
+            if (!token.IsCancellationRequested) await ReadAsync();
+        }
+
+        private async void RecoveryClicked(object sender, RoutedEventArgs e)
+        {
+            if (_recovering || _reading || _error != "HOST_UNAVAILABLE" || RecoveryWorker() is not { } worker) return;
+            var token = _lifetime.Token;
+            _recovering = true;
+            RenderStatus();
+            try
+            {
+                using var process = Process.Start(new ProcessStartInfo(worker, "--recover")
+                {
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WorkingDirectory = Path.GetDirectoryName(worker)
+                }) ?? throw new InvalidOperationException();
+                SetFeedback("已启动恢复程序，正在等待后台恢复。");
+                await Task.Run(process.WaitForExit);
+                if (!token.IsCancellationRequested)
+                    SetFeedback(process.ExitCode == 0 ? "恢复程序已结束，正在核对教室后台状态。"
+                        : "恢复程序未确认完成，请现场检查后刷新状态。");
+            }
+            catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+            {
+                SetFeedback("已取消 Windows 管理员确认。");
+            }
+            catch (Exception error) when (error is Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                SetFeedback("无法启动恢复程序，请检查 NPDownloader 的安装。");
+            }
+            finally
+            {
+                _recovering = false;
+                if (!token.IsCancellationRequested) RenderStatus();
+            }
+            if (!token.IsCancellationRequested) await ReadAsync();
+        }
+
+        private static string? RecoveryWorker()
+        {
+            var install = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NPDownloader");
+            if (!string.Equals(AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                install, StringComparison.OrdinalIgnoreCase))
+                return null;
+            var journal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "NPDownloader", "Managed", "active.json");
+            var worker = Path.Combine(install, "NPDownloader.Worker.exe");
+            return File.Exists(journal) && File.Exists(worker) ? worker : null;
+        }
+
+        private void RenderStatus()
+        {
+            bool busy = _reading || _consenting;
+            var update = _current;
+            var school = ScopeLabel(update?.SchoolName, allowServiceAddress: true);
+            var classroom = ScopeLabel(update?.ClassName);
+            var device = ScopeLabel(update?.DeviceName);
+            var scopeAvailable = school is not null && classroom is not null && device is not null;
+            LastCheck.Text = _lastCheck is { } time ? $"上次读取 {time:HH:mm:ss}" : "读取本机教室后台";
+            RefreshButton.IsEnabled = !busy;
+            SidebarDevice.Text = classroom is not null && !classroom.StartsWith(VerifiedIdPrefix, StringComparison.Ordinal) ? classroom : "本机";
+            VersionLine.Text = update?.TargetVersion is { } target && target != update.RunningVersion
+                ? $"{update.RunningVersion ?? "版本未知"}  →  {target}"
+                : update?.RunningVersion is { } running ? $"当前运行版本 {running}" : "当前版本待核对";
+            ManagementBadge.Text = update?.Enrollment switch
+            {
+                "MANAGED" when update.LocalConsent && update.State is "APPROVED" or "DEFERRED" or "WAITING_DESKTOP" or "INSTALLING" or "AWAITING_RESTART" =>
+                    "学校已批准",
+                "MANAGED" when update.LocalConsent => "已纳管",
+                "INVITED" => "学校邀请",
+                "UNMANAGED" => "未纳管",
+                _ => ""
+            };
+            ScopeCard.Visibility = scopeAvailable ? Visibility.Visible : Visibility.Collapsed;
+            var schoolLine = school?.StartsWith(ServiceAddressPrefix, StringComparison.Ordinal) == true ? school : $"学校　{school}";
+            ScopeLine.Text = scopeAvailable ? $"{schoolLine}\n班级　{classroom}\n大屏　{device}" : "";
+            ConsentButton.Visibility = update is not null && CanConsent(update) ? Visibility.Visible : Visibility.Collapsed;
+            ConsentButton.IsEnabled = !busy;
+            RecoveryCard.Visibility = _error == "HOST_UNAVAILABLE" && RecoveryWorker() is not null ? Visibility.Visible : Visibility.Collapsed;
+            RecoveryButton.IsEnabled = !busy && !_recovering;
+
+            var (title, detail, tone) = Describe(update, _error, scopeAvailable);
+            UpdateTitle.Text = _consenting ? "正在确认本机纳管…" : title;
+            UpdateDetails.Text = detail;
+            StateIndicator.Fill = tone;
+        }
+
+        private void SetFeedback(string? message)
+        {
+            ActionFeedback.Text = message ?? "";
+            ActionFeedback.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private static bool CanConsent(HostUpdate update) =>
+            update.Enrollment == "INVITED" && !update.LocalConsent && update.EnrollmentId is { } id && id != Guid.Empty &&
+            update.Reason is null && ScopeLabel(update.SchoolName, allowServiceAddress: true) is not null && ScopeLabel(update.ClassName) is not null &&
+            ScopeLabel(update.DeviceName) is not null;
+
+        private static string? ScopeLabel(string? value, bool allowServiceAddress = false)
+        {
+            var text = value?.Trim();
+            if (text is null || text.Length == 0 || text.Any(char.IsControl) ||
+                text.ToUpperInvariant() is "UNKNOWN" or "UNAVAILABLE" or "UNPAIRED" or "UNBOUND" or "NOT_PAIRED" or "UNMANAGED" or
+                    "NONE" or "NULL" or "未知" or "未配对" or "未绑定" or "暂无" or "—" or "-")
+                return null;
+            if (Guid.TryParse(text, out var id))
+                return id == Guid.Empty ? null : $"{VerifiedIdPrefix}{id:D}";
+            if (Regex.IsMatch(text, @"\Ac[0-9a-z]{24}\z", RegexOptions.CultureInvariant))
+                return VerifiedIdPrefix + text;
+            if (text.IndexOf("://", StringComparison.Ordinal) >= 0)
+                return allowServiceAddress && Uri.TryCreate(text, UriKind.Absolute, out var service) &&
+                    service.Scheme is "https" or "http" && service.UserInfo.Length == 0 &&
+                    service.Query.Length == 0 && service.Fragment.Length == 0
+                    ? ServiceAddressPrefix + service.AbsoluteUri : null;
+            return text;
+        }
+
+        private static (string Title, string Details, Brush Tone) Describe(HostUpdate? update, string? error, bool hasScope)
+        {
+            if (error is not null) return error switch
+            {
+                "HOST_UNAVAILABLE" => ("未连接教室后台", "请启动 NPEduTools 后刷新状态。", Attention),
+                "UnknownCapability" or "SOFTWARE_UPDATE_UNSUPPORTED" => ("当前教室后台不支持软件维护", "请更新并启动支持学校维护的 NPEduTools。", Attention),
+                "HOST_ACCESS_DENIED" => ("当前账号无法连接教室后台", "请从运行 NPEduTools 的 Windows 会话打开。", Attention),
+                "HOST_UNVERIFIED" => ("无法验证教室后台身份", "请核对本机正式安装的 NPEduTools 后刷新状态。", Attention),
+                "UPDATE_UNAVAILABLE" or "SOFTWARE_UPDATE_UNAVAILABLE" => ("教室后台暂未提供软件维护", "请核对本机是否已接入学校。", Waiting),
+                _ => ("无法读取教室后台状态", "请稍后刷新并核对 NPEduTools 是否正在运行。", Attention)
+            };
+            if (update is null) return ("正在读取本机状态…", "", Waiting);
+            if (update.Reason == "SOFTWARE_UPDATE_UNSUPPORTED") return ("学校服务尚不支持软件维护", "请联系学校核对服务版本。", Waiting);
+            if (update.Reason is "UNPAIRED" or "NOT_PAIRED") return ("设备尚未接入学校", "请先在 NPEduTools 完成本大屏的学校配对。", Waiting);
+            if (update.Reason is "STATE_UNKNOWN" or "STATUS_UNKNOWN" && update.State is not "DEFERRED")
+                return hasScope ? ("等待确认学校状态", "教室后台暂不能核对学校状态，会在恢复连接后继续。", Waiting) :
+                    ("学校配对状态待核对", "请在 NPEduTools 的学校互联中核对本机配对和连接状态。", Waiting);
+            if (update.Enrollment == "UNMANAGED")
+                return ("设备尚未纳管", "请先在 NPEduTools 核对学校配对，再由学校为本大屏发出纳管邀请。", Waiting);
+            if (update.Enrollment == "INVITED")
+            {
+                if (update.LocalConsent) return ("本机已同意纳管", "正在等待学校服务确认。", Waiting);
+                return hasScope ? ("学校邀请本设备纳管", "请核对维护范围后确认。", Waiting) :
+                    ("纳管范围待核对", "尚未读到学校、班级和大屏的完整信息，请刷新或联系学校。", Waiting);
+            }
+            if (update.Enrollment != "MANAGED" || !update.LocalConsent)
+                return ("设备纳管状态待确认", "请刷新并核对本机的学校维护授权。", Waiting);
+            return update.State switch
+            {
+                null => ("暂无学校批准的更新", "这台设备将等待学校批准指定版本。", Ready),
+                "APPROVED" => ("学校已批准更新", "终端会在确认课堂空闲后执行。", Waiting),
+                "DEFERRED" => update.Reason switch
+                {
+                    "RECORDING_ACTIVE" or "RECORDING_BUSY" => ("等待录课结束", "录像安全保存后，终端将再次核对能否更新。", Waiting),
+                    "STUDY_ACTIVE" or "STUDY_BUSY" => ("等待自习结束", "本场自习结束后，终端将再次核对能否更新。", Waiting),
+                    "CLASS_IN_SESSION" => ("等待当天课程结束", "放学后，终端会再次核对课堂状态。", Waiting),
+                    _ => ("等待确认课堂状态", "确认课堂空闲后才会执行更新。", Waiting)
+                },
+                "WAITING_DESKTOP" => ("正在核对教室桌面状态", "终端正在确认可安全开始安装。", Waiting),
+                "INSTALLING" => ("正在安装更新", "教室后台恢复后会继续上报实际版本。", Waiting),
+                "AWAITING_RESTART" => ("等待新版后台上报", "安装已结束，学校正在等待新版教室后台实际运行并上报。", Waiting),
+                "SUCCEEDED" when update.TargetVersion is not null && update.TargetVersion == update.RunningVersion =>
+                    ("升级成功", "新版教室后台已运行，学校已收到版本上报。", Ready),
+                "SUCCEEDED" => ("运行版本待核对", "学校已记录任务完成，仍需核对本机正在运行的版本。", Waiting),
+                "FAILED" => update.Reason switch
+                {
+                    "ROLLED_BACK" or "ROLLBACK_SUCCEEDED" => ("升级失败，已恢复旧版本", "可核对上方教室后台的实际运行版本。", Attention),
+                    "ROLLBACK_FAILED" or "RECOVERY_REQUIRED" => ("升级失败，恢复尚未确认", "请联系学校管理员核对现场安装状态。", Attention),
+                    _ => ("升级失败", "请核对上方实际运行版本，必要时联系学校管理员。", Attention)
+                },
+                "CANCELLED" => ("学校已取消更新", "本次更新任务已结束。", Waiting),
+                _ => ("更新状态待核对", "请刷新本机状态。", Waiting)
+            };
+        }
+    }
+}

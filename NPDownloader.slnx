@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="src/NPDownloader.App/NPDownloader.App.csproj" />
+  <Project Path="src/NPDownloader.Core/NPDownloader.Core.csproj" />
+  <Project Path="src/NPDownloader.Worker/NPDownloader.Worker.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/NPDownloader.Core.Tests/NPDownloader.Core.Tests.csproj" />
+    <Project Path="tests/NPDownloader.Worker.Checks/NPDownloader.Worker.Checks.csproj" />
+  </Folder>
+</Solution>
