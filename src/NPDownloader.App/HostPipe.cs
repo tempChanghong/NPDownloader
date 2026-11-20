@@ -14,7 +14,20 @@ namespace NPDownloader.App
     {
         private const int MaxFrameLength = 65536;
 
-        internal static async Task<HostUpdate> GetAsync(Guid? enrollment, CancellationToken cancellation)
+        internal static Task<HostUpdate> GetAsync(Guid? enrollment, CancellationToken cancellation) =>
+            enrollment.HasValue ? ExchangeAsync("software.update.consent", enrollment, cancellation)
+                : ReadStatusAsync(capability => ExchangeAsync(capability, null, cancellation));
+
+        internal static async Task<HostUpdate> ReadStatusAsync(Func<string, Task<HostUpdate>> read)
+        {
+            var status = await read("software.update.status").ConfigureAwait(false);
+            if (status.State != "FAILED" || status.Reason is not ("ROLLED_BACK" or "ROLLBACK_SUCCEEDED"))
+                return status;
+            try { return await read("software.update.status.recovery").ConfigureAwait(false); }
+            catch (UpdatePipeException error) when (error.Code == "UnknownCapability") { return status; }
+        }
+
+        private static async Task<HostUpdate> ExchangeAsync(string capability, Guid? enrollment, CancellationToken cancellation)
         {
             using var identity = WindowsIdentity.GetCurrent();
             using var process = Process.GetCurrentProcess();
@@ -34,7 +47,7 @@ namespace NPDownloader.App
                 {
                     Version = 1,
                     RequestId = Guid.NewGuid(),
-                    Capability = enrollment is null ? "software.update.status" : "software.update.consent",
+                    Capability = capability,
                     Consent = enrollment is { } id ? new HostConsent { EnrollmentId = id, Accepted = true } : null
                 };
                 using var payload = new MemoryStream();
@@ -130,6 +143,8 @@ namespace NPDownloader.App
         [DataMember(Name = "state")] public string? State { get; set; }
         [DataMember(Name = "reason")] public string? Reason { get; set; }
         [DataMember(Name = "targetVersion")] public string? TargetVersion { get; set; }
+        [DataMember(Name = "previousVersion")] public string? PreviousVersion { get; set; }
+        [DataMember(Name = "rollbackConfirmed")] public bool RollbackConfirmed { get; set; }
         [DataMember(Name = "planId")] public Guid? PlanId { get; set; }
     }
 }

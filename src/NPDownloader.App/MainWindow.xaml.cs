@@ -185,7 +185,7 @@ namespace NPDownloader.App
             RefreshButton.IsEnabled = !busy;
             SidebarDevice.Text = classroom is not null && !classroom.StartsWith(VerifiedIdPrefix, StringComparison.Ordinal) ? classroom : "本机";
             VersionLine.Text = update?.TargetVersion is { } target && target != update.RunningVersion
-                ? $"{update.RunningVersion ?? "版本未知"}  →  {target}"
+                ? $"本机运行 {update.RunningVersion ?? "待核对"}　任务目标 {target}"
                 : update?.RunningVersion is { } running ? $"当前运行版本 {running}"
                 : _installedVersion is not null ? $"安装登记版本 {_installedVersion}" : "当前版本待核对";
             ManagementBadge.Text = update?.Enrollment switch
@@ -207,7 +207,8 @@ namespace NPDownloader.App
 
             var (title, detail, tone) = Describe(update, _error, scopeAvailable);
             UpdateTitle.Text = _consenting ? "正在确认本机纳管…" : title;
-            UpdateDetails.Text = detail;
+            UpdateDetails.Text = RecoveryCard.Visibility == Visibility.Visible
+                ? "本机留有上次升级记录。可在下方打开「恢复上次升级」，完成后这里会重新读取运行版本。" : detail;
             StateIndicator.Fill = tone;
         }
 
@@ -282,14 +283,21 @@ namespace NPDownloader.App
                 },
                 "WAITING_DESKTOP" => ("正在核对教室桌面状态", "终端正在确认可安全开始安装。", Waiting),
                 "INSTALLING" => ("正在安装更新", "教室后台恢复后会继续上报实际版本。", Waiting),
-                "AWAITING_RESTART" => ("等待新版后台上报", "安装已结束，学校正在等待新版教室后台实际运行并上报。", Waiting),
+                "AWAITING_RESTART" when update.Reason is "BUSY" or "INSTALLER_BUSY" =>
+                    ("正在等待安装器释放", "请等本机正在运行的安装完成，再刷新状态。", Waiting),
+                "AWAITING_RESTART" when update.Reason is null =>
+                    ("等待新版后台上报", "安装器已报告完成，学校正在等待新版教室后台上报。", Waiting),
+                "AWAITING_RESTART" => ("等待核对维护结果", "请在安装程序退出后刷新，查看教室后台的运行版本。", Waiting),
                 "SUCCEEDED" when update.TargetVersion is not null && update.TargetVersion == update.RunningVersion =>
                     ("升级成功", "新版教室后台已运行，学校已收到版本上报。", Ready),
                 "SUCCEEDED" => ("运行版本待核对", "学校已记录任务完成，仍需核对本机正在运行的版本。", Waiting),
                 "FAILED" => update.Reason switch
                 {
-                    "ROLLED_BACK" or "ROLLBACK_SUCCEEDED" => ("升级失败，已恢复旧版本", "可核对上方教室后台的实际运行版本。", Attention),
-                    "ROLLBACK_FAILED" or "RECOVERY_REQUIRED" => ("升级失败，恢复尚未确认", "请联系学校管理员核对现场安装状态。", Attention),
+                    "ROLLED_BACK" or "ROLLBACK_SUCCEEDED" when update.RollbackConfirmed && update.PreviousVersion is { } baseline =>
+                        ("学校已确认原版本重新运行", $"本次升级回退到 {baseline}。本机当前运行版本见上方。", Ready),
+                    "ROLLED_BACK" or "ROLLBACK_SUCCEEDED" => ("安装器已报告回退", "学校尚无本次原版本重新运行的确认。可在学校端核对最近上报的版本和时间。", Waiting),
+                    "APP_START_FAILED" => ("教室程序启动失败", "请从开始菜单打开 NPEduTools，再刷新查看本机运行版本。", Attention),
+                    "ROLLBACK_FAILED" or "RECOVERY_REQUIRED" => ("本次升级需要现场核对", "请核对上方运行版本。后台离线且有未完成记录时，可在本页打开「恢复上次升级」。", Attention),
                     _ => ("升级失败", "请核对上方实际运行版本，必要时联系学校管理员。", Attention)
                 },
                 "CANCELLED" => ("学校已取消更新", "本次更新任务已结束。", Waiting),
