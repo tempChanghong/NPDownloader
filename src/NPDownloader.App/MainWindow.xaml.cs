@@ -3,12 +3,14 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
+using NPDownloader.Core;
 
 namespace NPDownloader.App
 {
@@ -23,6 +25,7 @@ namespace NPDownloader.App
         private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
         private HostUpdate? _current;
         private string? _error;
+        private string? _installedVersion;
         private DateTime? _lastCheck;
         private bool _reading, _consenting, _recovering;
         private bool _checkingConsent;
@@ -52,6 +55,7 @@ namespace NPDownloader.App
             {
                 _current = await HostPipe.GetAsync(null, token);
                 _error = null;
+                _installedVersion = null;
                 if (_checkingConsent)
                 {
                     SetFeedback(_current.LocalConsent ? null : "已重新读取本机状态，未看到有效的本机同意。");
@@ -62,6 +66,19 @@ namespace NPDownloader.App
             {
                 _current = null;
                 _error = ex.Code;
+                _installedVersion = null;
+                if (ex.Code is "HOST_UNAVAILABLE" or "UnknownCapability" or "SOFTWARE_UPDATE_UNSUPPORTED")
+                {
+                    // The Inno marker describes the installation, not a running Host or school consent.
+                    try
+                    {
+                        var installed = InnoInstallation.Detect();
+                        _installedVersion = installed?.Version;
+                        if (installed is null && ex.Code == "HOST_UNAVAILABLE") _error = "HOST_NOT_INSTALLED";
+                    }
+                    catch (Exception error) when (error is UpdateException or IOException or UnauthorizedAccessException or
+                        SecurityException or ArgumentException or NotSupportedException) { }
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             finally
@@ -169,7 +186,8 @@ namespace NPDownloader.App
             SidebarDevice.Text = classroom is not null && !classroom.StartsWith(VerifiedIdPrefix, StringComparison.Ordinal) ? classroom : "本机";
             VersionLine.Text = update?.TargetVersion is { } target && target != update.RunningVersion
                 ? $"{update.RunningVersion ?? "版本未知"}  →  {target}"
-                : update?.RunningVersion is { } running ? $"当前运行版本 {running}" : "当前版本待核对";
+                : update?.RunningVersion is { } running ? $"当前运行版本 {running}"
+                : _installedVersion is not null ? $"安装登记版本 {_installedVersion}" : "当前版本待核对";
             ManagementBadge.Text = update?.Enrollment switch
             {
                 "MANAGED" when update.LocalConsent && update.State is "APPROVED" or "DEFERRED" or "WAITING_DESKTOP" or "INSTALLING" or "AWAITING_RESTART" =>
@@ -228,7 +246,8 @@ namespace NPDownloader.App
             if (error is not null) return error switch
             {
                 "HOST_UNAVAILABLE" => ("未连接教室后台", "请启动 NPEduTools 后刷新状态。", Attention),
-                "UnknownCapability" or "SOFTWARE_UPDATE_UNSUPPORTED" => ("当前教室后台不支持软件维护", "请更新并启动支持学校维护的 NPEduTools。", Attention),
+                "HOST_NOT_INSTALLED" => ("未检测到 NPEduTools 安装登记", "请核对这台大屏是否已安装学校提供的 NPEduTools，然后刷新状态。", Attention),
+                "UnknownCapability" or "SOFTWARE_UPDATE_UNSUPPORTED" => ("当前教室后台不支持软件维护", "请先通过学校原有渠道更新 NPEduTools。新版启动后在这里刷新，核对学校邀请即可。", Attention),
                 "HOST_ACCESS_DENIED" => ("当前账号无法连接教室后台", "请从运行 NPEduTools 的 Windows 会话打开。", Attention),
                 "HOST_UNVERIFIED" => ("无法验证教室后台身份", "请核对本机正式安装的 NPEduTools 后刷新状态。", Attention),
                 "UPDATE_UNAVAILABLE" or "SOFTWARE_UPDATE_UNAVAILABLE" => ("教室后台暂未提供软件维护", "请核对本机是否已接入学校。", Waiting),

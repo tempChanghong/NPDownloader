@@ -11,27 +11,38 @@ NPDownloader 是教室大屏上的 Windows 下载器。当前支持学校通过 
 
 维护过程中若断电、安装器仍忙或应用未能重启，打开这台大屏已安装的 NPDownloader。它会在后台离线且有未完成记录时显示恢复入口。恢复只续办本机已获批准的那一次操作。现场修复所需记录位于 `%ProgramData%\NPDownloader\Managed`。
 
-## 首次部署和制作发行包
+## 教室第一次使用
+
+1. 通过学校提供的安装包安装 NPDownloader，在 Windows 开始菜单打开「NPDownloader」。本机需要 Windows x64 和 .NET Framework 4.8。
+2. 打开这台大屏原有的 NPEduTools。在下载器点「刷新状态」。此前发布的 1.1.10 需要由学校使用原有渠道更新到支持软件维护的版本，才能收到纳管邀请。安装下载器本身只完成下载器的部署。
+3. 看到学校邀请后，再核对学校、班级和大屏，决定是否同意。后台尚未连接时，页面可以显示 Windows 登记的安装版本；连接后才显示后台实际运行的版本。
+
+## 发行方准备
 
 - KV 需支持 NPEP 0.18 的软件维护接口，应用数据库迁移，配置 `NPEP_UPDATE_CATALOG_FILE`。目录格式及审批约定见 NPClassworksKV 仓库的 `docs/NPEP-SOFTWARE-UPDATE.md`。
-- 首次由学校按原有受信任渠道安装含维护交接能力的 NPEduTools 和 NPDownloader。下载器的五个发布文件一起放入 `%ProgramFiles%\NPDownloader`，保留管理员写入的目录权限。NPEduTools 须为登记在本机的 x64 Inno 安装，维护沿用其 Windows 管理员上下文。此前发布的旧 Host 需要先完成这次引导部署。
+- 下载器安装到 `%ProgramFiles%\NPDownloader`。NPEduTools 须为已在本机登记、支持维护交接的 x64 Inno 安装。
 - 发行方使用 RSA 3072 至 8192 位、指数 65537 的发布密钥。发布下载器时只需证书公钥；签名版本包时才需要对应私钥。常规开发构建没有预设可信发行方，不能用于正式升级。
 
-以下命令在 PowerShell 7.2 或更高版本运行。`$publisher` 是发行方选定的证书对象；制包时使用可签名的证书。每个版本使用 NPEduTools 现有发布脚本产出的安装 EXE、旁边对应的 `.exe.json` 和同一份自包含载荷的 `package-manifest.json`。
+以下命令在 PowerShell 7.2 或更高版本运行。`$publisher` 是发行方的公钥证书对象，`$iscc` 是本机 Inno Setup 编译器的路径。首装脚本从源码构建下载器，再生成 Windows 安装 EXE。
 
 ```powershell
-./scripts/Publish-Downloader.ps1 -PublisherCertificate $publisher -OutputDirectory ./dist/downloader
-./scripts/New-ReleaseBundle.ps1 -Installer $setup -PackageManifest $manifest -SigningCertificate $publisher -OutputDirectory ./dist/packages
+./scripts/New-DownloaderSetup.ps1 -PublisherCertificate $publisher -IsccPath $iscc -OutputDirectory ./dist/downloader
 ```
 
-首次试点使用两个独立的候选版本。分别为初始版本和升级版本制作 ZIP，发布到学校可访问的 HTTPS 地址，将脚本输出的四段版本、SHA-256、字节数和相应 URL 填入 KV 发行目录。签包时会读取载荷内的 Host 程序集，核对实际版本、状态上报的版本文字和安装器版本。签名密钥由发行方保管。
+对已有的两份签名发行 ZIP，可用下列命令生成 KV 目录。`$releaseBaseUri` 为学校提供的 HTTPS 下载目录，文件名来自本地 ZIP。脚本只在本地写出 JSON。基线包和升级包会逐一核对发行方签名、安装文件摘要和四段版本。学校部署时需将两份 ZIP 放到对应地址，并使 KV 读取这份目录。
+
+```powershell
+./scripts/New-PilotCatalog.ps1 -BaselineBundle $baselineZip -TargetBundle $targetZip -PublisherCertificate $publisher -BaseUri $releaseBaseUri -OutputFile ./dist/updates.json
+```
 
 ## 开发验证
 
 ```powershell
 dotnet build NPDownloader.slnx -c Release
 ./tests/NPDownloader.Core.Tests/bin/Release/net48/NPDownloader.Core.Tests.exe
+./tests/Test-DownloaderSetup.ps1 -IsccPath $iscc
+./tests/Test-PilotCatalog.ps1
 ./tests/Test-SignedInnoUpdate.ps1 -IsccPath $iscc
 ```
 
-最后一项用临时签名密钥制作两个隔离的 Inno 安装包，实际执行升级、破坏新版文件后的回退，并核对原有用户文件与重复请求。正式证书、完整教室负载、物理大屏和真实课后时段需要使用学校安排的试点另行验收。
+发行目录测试使用本地 NPClassworksKV 的目录读取器。安装演练在临时目录中使用专用测试载荷，核对从 1.1.10.0 迁移到 1.1.10.1、再升级到 1.1.10.2 以及失败恢复。可加 `-OutputDirectory` 指定一个新目录，保留用于复核的 ZIP、公钥和示例目录。演练包只用于本地测试。实际教室的配对、课堂占用与课后升级仍需试点验收。
