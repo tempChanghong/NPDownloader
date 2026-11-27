@@ -273,29 +273,35 @@ namespace NPDownloader.App
             return update.State switch
             {
                 null => ("暂无学校批准的更新", "这台设备将等待学校批准指定版本。", Ready),
-                "APPROVED" => ("学校已批准更新", "终端会在确认课堂空闲后执行。", Waiting),
+                "APPROVED" => ("学校已批准更新", "当前可正常上课使用。终端会在放学且确认空闲后自动准备并安装，无需手动操作。", Waiting),
                 "DEFERRED" => update.Reason switch
                 {
-                    "RECORDING_ACTIVE" or "RECORDING_BUSY" => ("等待录课结束", "录像安全保存后，终端将再次核对能否更新。", Waiting),
-                    "STUDY_ACTIVE" or "STUDY_BUSY" => ("等待自习结束", "本场自习结束后，终端将再次核对能否更新。", Waiting),
-                    "CLASS_IN_SESSION" => ("等待当天课程结束", "放学后，终端会再次核对课堂状态。", Waiting),
-                    _ => ("等待确认课堂状态", "确认课堂空闲后才会执行更新。", Waiting)
+                    "RECORDING_ACTIVE" or "RECORDING_BUSY" => ("等待录课结束", "当前正在录课，请正常使用。录像安全保存后，终端会自动再次核对能否更新。", Waiting),
+                    "STUDY_ACTIVE" or "STUDY_BUSY" => ("等待自习结束", "请继续使用。本场自习结束后，终端会重新核对能否更新。", Waiting),
+                    "CLASS_IN_SESSION" => ("等待当天课程结束", "请正常上课。当天最后一节课结束后，终端会重新核对课堂状态。", Waiting),
+                    "UPCOMING_ACTIVITY" => ("临近自习或录课，暂缓更新", "约 10 分钟内有计划自习或自动录课，为避免中断本次暂不安装。当前可正常使用，活动结束后会自动再次核对。", Waiting),
+                    "DOWNLOADER_UNAVAILABLE" => ("等待更新组件就绪", "教室后台暂未找到或无法启动已安装的更新组件。当前可正常上课；请核对本机 NPDownloader 安装是否完整后刷新，必要时联系学校管理员。", Waiting),
+                    "WORKER_UNAVAILABLE" => ("等待更新程序响应", "更新程序准备阶段未正常响应或已超时，本次暂未开始安装。当前可正常使用，终端会稍后重试；若多次出现请刷新或联系学校管理员。", Waiting),
+                    "DOWNLOAD_FAILED" => ("等待重新下载更新包", "更新包暂未下载完成，本次未开始安装。当前可正常使用，网络恢复后终端会自动重试，也可稍后刷新查看。", Waiting),
+                    "BUSY" => ("等待另一项更新准备结束", "本机更新程序正忙，本次暂缓执行。当前可正常使用，请稍后刷新查看状态。", Waiting),
+                    "STATE_UNKNOWN" or "STATUS_UNKNOWN" => ("课堂或校时状态尚待确认", "暂无法确认本机已完全空闲（可能课表校时未就绪、课堂模式未结束，或桌面窗口尚未关闭）。当前可正常使用；若已放学且无需操作，请先关闭 NPEduTools 窗口并稍后刷新。", Waiting),
+                    _ => ("等待确认课堂空闲", "暂无法确认当前可安全开始更新。当前可正常使用，终端确认空闲后会自动继续，也可稍后刷新查看。", Waiting)
                 },
-                "WAITING_DESKTOP" => ("正在核对教室桌面状态", "终端正在确认可安全开始安装。", Waiting),
-                "INSTALLING" => ("正在安装更新", "教室后台恢复后会继续上报实际版本。", Waiting),
+                "WAITING_DESKTOP" => ("等待教室桌面空闲", "教室端可能仍有窗口打开或交互尚未结束，暂未开始安装。若无需使用，请先关闭 NPEduTools 窗口并暂停操作，确认空闲后会自动继续。", Waiting),
+                "INSTALLING" => ("正在交接或安装更新", "请保持大屏开机。安装完成后，学校还要收到新版教室后台的运行上报。", Waiting),
                 "AWAITING_RESTART" when update.Reason is "BUSY" or "INSTALLER_BUSY" =>
-                    ("正在等待安装器释放", "请等本机正在运行的安装完成，再刷新状态。", Waiting),
+                    ("正在等待安装器释放", "本机仍有安装程序正在运行，请等待其结束后刷新状态，切勿强行中断。", Waiting),
                 "AWAITING_RESTART" when update.Reason is null =>
-                    ("等待新版后台上报", "安装器已报告完成，学校正在等待新版教室后台上报。", Waiting),
-                "AWAITING_RESTART" => ("等待核对维护结果", "请在安装程序退出后刷新，查看教室后台的运行版本。", Waiting),
+                    ("等待新版后台运行上报", "安装器已报告完成，但尚未收到新版教室后台启动后的版本上报。请稍等片刻后刷新；若长时间未恢复，可从开始菜单打开 NPEduTools。", Waiting),
+                "AWAITING_RESTART" => ("等待核对安装后运行版本", "尚未收到新版教室后台的运行确认。请待安装程序退出后刷新，以核对上方实际运行版本。", Waiting),
                 "SUCCEEDED" when update.TargetVersion is not null && update.TargetVersion == update.RunningVersion =>
                     ("升级成功", "新版教室后台已运行，学校已收到版本上报。", Ready),
                 "SUCCEEDED" => ("运行版本待核对", "学校已记录任务完成，仍需核对本机正在运行的版本。", Waiting),
                 "FAILED" => update.Reason switch
                 {
                     "ROLLED_BACK" or "ROLLBACK_SUCCEEDED" when update.RollbackConfirmed && update.PreviousVersion is { } baseline =>
-                        ("学校已确认原版本重新运行", $"本次升级回退到 {baseline}。本机当前运行版本见上方。", Ready),
-                    "ROLLED_BACK" or "ROLLBACK_SUCCEEDED" => ("安装器已报告回退", "学校尚无本次原版本重新运行的确认。可在学校端核对最近上报的版本和时间。", Waiting),
+                        ("学校已确认原版本重新运行", $"本次升级失败，学校已确认原版 {baseline} 重新运行。本机当前运行版本见上方。", Ready),
+                    "ROLLED_BACK" or "ROLLBACK_SUCCEEDED" => ("安装器已报告回退", "仅收到安装器回退报告，学校尚未确认原版后台已重新运行。请稍等并刷新；若后台未启动，可从开始菜单打开 NPEduTools 后在学校端核对。", Waiting),
                     "APP_START_FAILED" => ("教室程序启动失败", "请从开始菜单打开 NPEduTools，再刷新查看本机运行版本。", Attention),
                     "ROLLBACK_FAILED" or "RECOVERY_REQUIRED" => ("本次升级需要现场核对", "请核对上方运行版本。后台离线且有未完成记录时，可在本页打开「恢复上次升级」。", Attention),
                     _ => ("升级失败", "请核对上方实际运行版本，必要时联系学校管理员。", Attention)

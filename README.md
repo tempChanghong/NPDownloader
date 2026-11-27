@@ -1,6 +1,6 @@
 # NPDownloader
 
-NPDownloader 是教室大屏上的 Windows 下载器。当前支持学校通过 NPEduConsole 给一台已绑定的大屏安排一次 NPEduTools 课后升级。桌面界面和更新程序使用 WPF / .NET Framework 4.8 和 Windows x64。
+NPDownloader 安装在教室端 Windows 大屏上，与本机 NPEduTools 同机运行。现场人员在本机确认纳管、查看升级进度或恢复原任务。学校管理员在 NPEduConsole 对这块屏发邀请和批准目标版本。NPDownloader 使用 WPF / .NET Framework 4.8 和 Windows x64。
 
 ## 学校与教室各做什么
 
@@ -24,6 +24,8 @@ NPDownloader 是教室大屏上的 Windows 下载器。当前支持学校通过 
 - KV 需支持 NPEP 0.18 的软件维护接口，应用数据库迁移，配置 `NPEP_UPDATE_CATALOG_FILE`。目录格式及审批约定见 NPClassworksKV 仓库的 `docs/NPEP-SOFTWARE-UPDATE.md`。
 - 下载器安装到 `%ProgramFiles%\NPDownloader`。NPEduTools 须为已在本机登记、支持维护交接的 x64 Inno 安装。
 - 发行方使用 RSA 3072 至 8192 位、指数 65537 的发布密钥。发布下载器时只需证书公钥；签名版本包时才需要对应私钥。常规开发构建没有预设可信发行方，不能用于正式升级。
+
+为维护目录构建 Tools 的原版和目标版时，分别在 Tools 仓库用 `scripts/package-npedutools.ps1 -Installer -ManagedUpdate`，并指定各自的 `-ReleaseVersion`、`-ReleaseNotesPath` 和规范四段 `-InstallerVersion`。此模式用同一个四段版本生成安装登记、Host 程序集和设备状态上报值。签名以前先核对两个版本均能从 Installer 和 Host 文件回读。
 
 以下命令在 PowerShell 7.2 或更高版本运行。`$publisher` 是发行方的公钥证书对象，`$iscc` 是本机 Inno Setup 编译器的路径。首装脚本从源码构建下载器，再生成 Windows 安装 EXE。
 
