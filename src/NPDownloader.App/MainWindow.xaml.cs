@@ -1,8 +1,10 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -29,6 +31,8 @@ namespace NPDownloader.App
         private DateTime? _lastCheck;
         private bool _reading, _consenting, _recovering;
         private bool _checkingConsent;
+        private bool _receiptExpanded;
+        private Guid? _receiptPlanId;
 
         public MainWindow()
         {
@@ -188,7 +192,7 @@ namespace NPDownloader.App
                 ? $"本机运行 {update.RunningVersion ?? "待核对"}　任务目标 {target}"
                 : update?.RunningVersion is { } running ? $"当前运行版本 {running}"
                 : _installedVersion is not null ? $"安装登记版本 {_installedVersion}" : "当前版本待核对";
-            ManagementBadge.Text = update?.Enrollment switch
+            ManagementBadge.Text = update?.Reason == "STATE_UNKNOWN" ? "待核对" : update?.Enrollment switch
             {
                 "MANAGED" when update.LocalConsent && update.State is "APPROVED" or "DEFERRED" or "WAITING_DESKTOP" or "INSTALLING" or "AWAITING_RESTART" =>
                     "学校已批准",
@@ -200,6 +204,8 @@ namespace NPDownloader.App
             ScopeCard.Visibility = scopeAvailable ? Visibility.Visible : Visibility.Collapsed;
             var schoolLine = school?.StartsWith(ServiceAddressPrefix, StringComparison.Ordinal) == true ? school : $"学校　{school}";
             ScopeLine.Text = scopeAvailable ? $"{schoolLine}\n班级　{classroom}\n大屏　{device}" : "";
+            ScopeHint.Text = update?.Reason == "STATE_UNKNOWN" ? "本机配对范围。学校维护状态待核对。"
+                : "学校可为本机批准指定版本的 NPEduTools 升级。";
             ConsentButton.Visibility = update is not null && CanConsent(update) ? Visibility.Visible : Visibility.Collapsed;
             ConsentButton.IsEnabled = !busy;
             RecoveryCard.Visibility = _error == "HOST_UNAVAILABLE" && RecoveryWorker() is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -210,6 +216,131 @@ namespace NPDownloader.App
             UpdateDetails.Text = RecoveryCard.Visibility == Visibility.Visible
                 ? "本机留有上次升级记录。可在下方打开「恢复上次升级」，完成后这里会重新读取运行版本。" : detail;
             StateIndicator.Fill = tone;
+            RenderReceipt(update?.MaintenanceReceipt);
+        }
+
+        private void ToggleReceiptClicked(object sender, RoutedEventArgs e)
+        {
+            _receiptExpanded = !_receiptExpanded;
+            RenderReceipt(_current?.MaintenanceReceipt);
+        }
+
+        private void CopyReceiptClicked(object sender, RoutedEventArgs e)
+        {
+            if (_current?.MaintenanceReceipt is not { } receipt || receipt.PlanId == Guid.Empty) return;
+            try
+            {
+                Clipboard.SetText(FormatReceiptCopy(receipt));
+                SetReceiptCopyFeedback("已复制对账摘要（不含校班名称与服务地址）。");
+            }
+            catch (Exception error) when (error is ExternalException or InvalidOperationException or ThreadStateException)
+            {
+                SetReceiptCopyFeedback("无法写入剪贴板，请稍后重试。");
+            }
+        }
+
+        private void RenderReceipt(HostMaintenanceReceipt? receipt)
+        {
+            if (receipt is null || receipt.PlanId == Guid.Empty)
+            {
+                _receiptPlanId = null;
+                _receiptExpanded = false;
+                ReceiptCard.Visibility = Visibility.Collapsed;
+                ReceiptBody.Visibility = Visibility.Collapsed;
+                SetReceiptCopyFeedback(null);
+                return;
+            }
+            if (_receiptPlanId != receipt.PlanId)
+            {
+                _receiptPlanId = receipt.PlanId;
+                _receiptExpanded = false;
+                SetReceiptCopyFeedback(null);
+            }
+            ReceiptCard.Visibility = Visibility.Visible;
+            ReceiptHeading.Text = receipt.IsHistorical ? "本次维护详情 · 上次已确认" : "本次维护详情";
+            string updated = FormatUtcTime(receipt.UpdatedAt);
+            ReceiptMeta.Text = receipt.IsHistorical
+                ? $"上次已确认 · 更新于 {updated}（历史记录，不参与当前状态或恢复）"
+                : $"更新于 {updated} · {FormatReceiptStage(receipt.State, receipt.Reason, receipt.RollbackConfirmedAt)}";
+            ToggleReceiptButton.Content = _receiptExpanded ? "收起详情" : "展开详情";
+            ReceiptBody.Visibility = _receiptExpanded ? Visibility.Visible : Visibility.Collapsed;
+            ReceiptDetailsText.Text = FormatReceiptDisplay(receipt);
+        }
+
+        private void SetReceiptCopyFeedback(string? message)
+        {
+            ReceiptCopyFeedback.Text = message ?? "";
+            ReceiptCopyFeedback.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private static string FormatReceiptDisplay(HostMaintenanceReceipt receipt) => string.Join("\n",
+        [
+            $"记录性质：{(receipt.IsHistorical ? "上次已确认（历史记录，不参与当前状态、纳管或恢复）" : "本次维护")}",
+            $"任务编号：{receipt.PlanId:D}",
+            $"原屏：{FormatOptional(receipt.SchoolName)} / {FormatOptional(receipt.ClassName)} / {FormatOptional(receipt.DeviceName)}",
+            $"设备编号：{FormatOptional(receipt.DeviceId)}",
+            $"阶段与代码：{FormatReceiptStage(receipt.State, receipt.Reason, receipt.RollbackConfirmedAt)}",
+            $"原版本：{FormatOptional(receipt.PreviousVersion)}",
+            $"目标版本：{FormatOptional(receipt.TargetVersion)}",
+            $"运行版本：{FormatOptional(receipt.RunningVersion)}",
+            $"状态更新时间：{FormatUtcTime(receipt.UpdatedAt)}",
+            $"最近上报时间：{FormatUtcTime(receipt.ObservedAt)}",
+            $"回退确认时间：{FormatUtcTime(receipt.RollbackConfirmedAt, "未确认")}"
+        ]);
+
+        private static string FormatReceiptCopy(HostMaintenanceReceipt receipt) => string.Join("\r\n",
+        [
+            $"记录类型：{(receipt.IsHistorical ? "上次已确认" : "本次维护")}",
+            $"任务编号：{receipt.PlanId:D}",
+            $"设备编号：{FormatOptional(receipt.DeviceId)}",
+            $"阶段与代码：{FormatReceiptStage(receipt.State, receipt.Reason, receipt.RollbackConfirmedAt)}",
+            $"原版本：{FormatOptional(receipt.PreviousVersion)}",
+            $"目标版本：{FormatOptional(receipt.TargetVersion)}",
+            $"运行版本：{FormatOptional(receipt.RunningVersion)}",
+            $"状态更新时间：{FormatUtcTime(receipt.UpdatedAt)}",
+            $"最近上报时间：{FormatUtcTime(receipt.ObservedAt)}",
+            $"回退确认时间：{FormatUtcTime(receipt.RollbackConfirmedAt, "未确认")}"
+        ]);
+
+        private static string FormatOptional(string? value, string missing = "未提供")
+        {
+            var text = value?.Trim();
+            return string.IsNullOrEmpty(text) ? missing : text!;
+        }
+
+        private static string FormatUtcTime(string? value, string missing = "未提供")
+        {
+            var text = value?.Trim();
+            if (string.IsNullOrEmpty(text)) return missing;
+            if ((text!.EndsWith("Z", StringComparison.Ordinal) || text.EndsWith("+00:00", StringComparison.Ordinal)) &&
+                DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed) &&
+                parsed.Offset == TimeSpan.Zero)
+                return parsed.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture);
+            return "时间格式无效";
+        }
+
+        private static string FormatReceiptStage(string? state, string? reason, string? rollbackConfirmedAt)
+        {
+            var normalizedState = state?.Trim();
+            var normalizedReason = reason?.Trim();
+            if (string.IsNullOrEmpty(normalizedState)) return "未提供";
+            bool hasRollbackConfirm = FormatUtcTime(rollbackConfirmedAt, "") is { Length: > 0 } formatted && formatted != "时间格式无效";
+            string label = normalizedState switch
+            {
+                "APPROVED" => "学校已批准更新",
+                "DEFERRED" => "等待安全时机",
+                "WAITING_DESKTOP" => "等待教室桌面空闲",
+                "INSTALLING" => "正在安装更新",
+                "AWAITING_RESTART" => "等待新版后台运行上报",
+                "SUCCEEDED" => "升级成功",
+                "FAILED" when normalizedReason is "ROLLED_BACK" or "ROLLBACK_SUCCEEDED" && hasRollbackConfirm => "升级失败（已确认原版本重新运行）",
+                "FAILED" when normalizedReason is "ROLLED_BACK" or "ROLLBACK_SUCCEEDED" => "升级失败（安装器已报告回退）",
+                "FAILED" => "升级失败",
+                "CANCELLED" => "学校已取消更新",
+                _ => "维护状态待核对"
+            };
+            string code = string.IsNullOrEmpty(normalizedReason) ? normalizedState! : $"{normalizedState} / {normalizedReason}";
+            return $"{label}（{code}）";
         }
 
         private void SetFeedback(string? message)

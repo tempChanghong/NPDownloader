@@ -103,7 +103,7 @@
           <StackPanel>
             <TextBlock Text="学校维护范围" FontSize="16" FontWeight="SemiBold" />
             <TextBlock x:Name="ScopeLine" TextWrapping="Wrap" Margin="0,7,0,0" LineHeight="21" />
-            <TextBlock Text="学校可为本机批准指定版本的 NPEduTools 升级。" Foreground="{StaticResource Muted}"
+            <TextBlock x:Name="ScopeHint" Foreground="{StaticResource Muted}"
                        TextWrapping="Wrap" Margin="0,5,0,0" />
             <Button x:Name="ConsentButton" Style="{StaticResource Primary}" Content="同意此大屏纳管" HorizontalAlignment="Left"
                     Margin="0,12,0,0" Visibility="Collapsed" Click="ConsentClicked" />
@@ -117,6 +117,30 @@
                        Margin="0,6,0,0" TextWrapping="Wrap" />
             <Button x:Name="RecoveryButton" Style="{StaticResource Action}" Content="恢复上次升级" HorizontalAlignment="Left"
                     Margin="0,12,0,0" Click="RecoveryClicked" />
+          </StackPanel>
+        </Border>
+        <Border x:Name="ReceiptCard" Background="White" BorderBrush="#D7E3D9" BorderThickness="1" CornerRadius="10"
+                Padding="18,14" Margin="0,18,0,0" Visibility="Collapsed">
+          <StackPanel>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,12,0">
+                <TextBlock x:Name="ReceiptHeading" Text="本次维护详情" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock x:Name="ReceiptMeta" Foreground="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button x:Name="ToggleReceiptButton" Grid.Column="1" Style="{StaticResource Action}" Content="展开详情"
+                      VerticalAlignment="Center" Click="ToggleReceiptClicked" />
+            </Grid>
+            <Border x:Name="ReceiptBody" BorderBrush="#E5EEE8" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,12,0,0"
+                    Visibility="Collapsed">
+              <StackPanel>
+                <TextBlock x:Name="ReceiptDetailsText" TextWrapping="Wrap" LineHeight="23" />
+                <Button x:Name="CopyReceiptButton" Style="{StaticResource Action}" Content="复制对账摘要" HorizontalAlignment="Left"
+                        Margin="0,12,0,0" Click="CopyReceiptClicked" />
+                <TextBlock x:Name="ReceiptCopyFeedback" Foreground="{StaticResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap"
+                           Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+              </StackPanel>
+            </Border>
           </StackPanel>
         </Border>
         <TextBlock x:Name="ActionFeedback" Foreground="{StaticResource Muted}" TextWrapping="Wrap"

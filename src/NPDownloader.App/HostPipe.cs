@@ -20,6 +20,8 @@ namespace NPDownloader.App
 
         internal static async Task<HostUpdate> ReadStatusAsync(Func<string, Task<HostUpdate>> read)
         {
+            try { return await read("software.update.status.details").ConfigureAwait(false); }
+            catch (UpdatePipeException error) when (error.Code == "UnknownCapability") { }
             var status = await read("software.update.status").ConfigureAwait(false);
             if (status.State != "FAILED" || status.Reason is not ("ROLLED_BACK" or "ROLLBACK_SUCCEEDED"))
                 return status;
@@ -146,5 +148,25 @@ namespace NPDownloader.App
         [DataMember(Name = "previousVersion")] public string? PreviousVersion { get; set; }
         [DataMember(Name = "rollbackConfirmed")] public bool RollbackConfirmed { get; set; }
         [DataMember(Name = "planId")] public Guid? PlanId { get; set; }
+        [DataMember(Name = "maintenanceReceipt")] public HostMaintenanceReceipt? MaintenanceReceipt { get; set; }
+    }
+
+    [DataContract]
+    internal sealed class HostMaintenanceReceipt
+    {
+        [DataMember(Name = "planId")] public Guid PlanId { get; set; }
+        [DataMember(Name = "deviceId")] public string? DeviceId { get; set; }
+        [DataMember(Name = "schoolName")] public string? SchoolName { get; set; }
+        [DataMember(Name = "className")] public string? ClassName { get; set; }
+        [DataMember(Name = "deviceName")] public string? DeviceName { get; set; }
+        [DataMember(Name = "state")] public string? State { get; set; }
+        [DataMember(Name = "reason")] public string? Reason { get; set; }
+        [DataMember(Name = "previousVersion")] public string? PreviousVersion { get; set; }
+        [DataMember(Name = "targetVersion")] public string? TargetVersion { get; set; }
+        [DataMember(Name = "runningVersion")] public string? RunningVersion { get; set; }
+        [DataMember(Name = "updatedAt")] public string? UpdatedAt { get; set; }
+        [DataMember(Name = "observedAt")] public string? ObservedAt { get; set; }
+        [DataMember(Name = "rollbackConfirmedAt")] public string? RollbackConfirmedAt { get; set; }
+        [DataMember(Name = "isHistorical")] public bool IsHistorical { get; set; }
     }
 }
