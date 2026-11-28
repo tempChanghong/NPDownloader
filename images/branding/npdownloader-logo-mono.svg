@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+<title>NPDownloader · Dark mono</title>
+<path id="Arrow-2" fill="#202E35" d="M38 51 H49 V24 C49 20 51 17 55 16 L71 11 C76 9.3 81 12 81 17 V51 H94 C100 51 103 58 98.5 62.5 L71 85 C68 87.7 63 87.7 60 85 L33.5 62.5 C29 58 32 51 38 51 Z"/>
+<path id="Dock-2" fill="#202E35" d="M10 84 C10 79 14 75 19 75 H22 C27 75 31 79 31 84 V94 C31 98 34 101 38 101 H90 C94 101 97 98 97 94 V84 C97 79 101 75 106 75 H109 C114 75 118 79 118 84 V95 C118 110 106 122 91 122 H37 C22 122 10 110 10 95 Z"/>
+</svg>

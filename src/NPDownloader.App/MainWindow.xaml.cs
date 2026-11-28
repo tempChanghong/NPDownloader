@@ -63,6 +63,7 @@ namespace NPDownloader.App
             InitializeComponent();
             SoftwareCenter.HeaderStateChanged += RenderSoftwareHeader;
             SoftwareCenter.LoadUse(preferenceFile);
+            SetupSelfUpgrade();
             _poll.Tick += async (_, _) => await ReadAsync();
 #if DEBUG
             if (_offlineDebug)
@@ -83,12 +84,13 @@ namespace NPDownloader.App
             }
             Closing += (_, args) =>
             {
-                if (SoftwareCenter.IsChangingInstallation) args.Cancel = true;
+                if (SoftwareCenter.IsChangingInstallation || (_selfBusy && !_selfClosing)) args.Cancel = true;
             };
             Closed += (_, _) =>
             {
                 _poll.Stop();
                 SoftwareCenter.DisposeView();
+                DiscardSelfSelection();
                 _lifetime.Cancel();
                 _lifetime.Dispose();
             };

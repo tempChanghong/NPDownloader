@@ -27,10 +27,17 @@ internal static partial class Program
             if (args.Length == 2 && args[0] == "--probe-window-commands") return ProbeWindowCommands(args[1]);
             bool consoleCardOnly = args.Length == 2 && args[0] == "--console-card-layout";
             bool brandHomeOnly = args.Length == 2 && args[0] == "--brand-home";
-            if (!consoleCardOnly && !brandHomeOnly && args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
-            string evidence = consoleCardOnly || brandHomeOnly ? args[1] : args[0];
+            bool selfUpgradeOnly = args.Length == 2 && args[0] == "--self-upgrade-layout";
+            if (!consoleCardOnly && !brandHomeOnly && !selfUpgradeOnly && args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
+            string evidence = consoleCardOnly || brandHomeOnly || selfUpgradeOnly ? args[1] : args[0];
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             Directory.CreateDirectory(evidence);
+            if (selfUpgradeOnly)
+            {
+                CheckSelfUpgradeLayout(evidence);
+                CheckSelfUpgradeMaintenanceGuard(evidence);
+                return 0;
+            }
             if (brandHomeOnly)
             {
                 CheckBrandHome(evidence);
@@ -47,6 +54,8 @@ internal static partial class Program
                 ReleaseAddresses.ToolsCatalog("disabled") is null && ReleaseAddresses.ConsoleManifest("disabled") is null,
                 "explicit mirrors and disabled release sources survive configuration resolution");
             CheckLayout(args[0]);
+            CheckSelfUpgradeLayout(args[0]);
+            CheckSelfUpgradeMaintenanceGuard(args[0]);
             CheckSoftwareOperations(args[0]);
             return 0;
         }
@@ -57,6 +66,103 @@ internal static partial class Program
         }
     }
 
+    private static void CheckSelfUpgradeMaintenanceGuard(string output)
+    {
+        var window = new MainWindow(Path.Combine(output, "unused-self-upgrade-maintenance-role.txt"));
+        var console = Part<ConsoleDownloadCard>(Part<SoftwareCenterView>(window, "SoftwareCenter"), "ConsoleCard");
+        var confirm = Part<Button>(Part<SelfUpgradeCard>(window, "SelfUpdate"), "PrimaryActionButton");
+        var details = Part<TextBlock>(Part<SelfUpgradeCard>(window, "SelfUpdate"), "DetailText");
+        var selection = New(typeof(MainWindow).GetNestedType("UpgradeSelection", BindingFlags.NonPublic));
+        Set(selection, "Name", "fixture.exe");
+        Set(window, "_selfSelection", selection);
+        Set(window, "_selfVersion", "invalid-fixture-version"); // Stops the idle scenario before any Windows launch.
+        Call(window, "DrawSelfUpgrade");
+        Click(confirm);
+        Check(details.Text.Contains("原安装状态已变化"), "idle confirmation reached baseline detection without starting a process");
+
+        Set(console, "_downloading", true);
+        Click(confirm);
+        Check(details.Text.Contains("原安装状态已变化"), "saving a portable ZIP does not block Downloader's own upgrade");
+        Set(console, "_installing", true);
+        Click(confirm);
+        Check(details.Text.Contains("维护操作正在进行"), "Console installation blocks Downloader's own upgrade");
+        Set(console, "_installing", false);
+        Set(console, "_downloading", false);
+        Set(console, "_uninstalling", true);
+        Click(confirm);
+        Check(details.Text.Contains("维护操作正在进行"), "Console uninstallation blocks Downloader's own upgrade");
+    }
+
+    private static void CheckSelfUpgradeLayout(string output)
+    {
+        var window = new MainWindow(Path.Combine(output, "unused-self-upgrade-role.txt"));
+        var root = (FrameworkElement)window.Content;
+        Part<TabControl>(window, "DownloaderTabs").SelectedIndex = 1;
+        var card = Part<SelfUpgradeCard>(window, "SelfUpdate");
+        var primary = Part<Button>(card, "PrimaryActionButton");
+        var review = Part<Button>(card, "ReviewButton");
+        var cancel = Part<Button>(card, "CancelButton");
+        var border = Part<Border>(card, "CardBorder");
+        var refresh = Part<Button>(window, "RefreshButton");
+        var detail = Part<TextBlock>(card, "DetailText");
+        var cloud = Part<Button>(card, "CloudActionButton");
+        var progress = Part<ProgressBar>(card, "CloudProgressBar");
+
+        foreach (var size in new[] { new Size(700, 500), new Size(1024, 640) })
+        {
+            card.RenderCloud(null, false, null, false);
+            card.Render("1.0.0.1", null, null,
+                canImport: true, canConfirm: false, canReview: false, canCancel: false);
+            Layout(root, size);
+            Check(WithinViewport(primary, root, size) && AtRight(primary),
+                $"single self-upgrade action aligns to the right at {size}");
+
+            card.Render("1.0.0.1 → 1.0.0.2", "签名已验证。授权后由升级器接手。",
+                "超长的离线文件名称-NPDownloader-1.0.0.2-win-x64-upgrade.exe",
+                canImport: false, canConfirm: true, canReview: false, canCancel: true);
+            Layout(root, size);
+            Check(WithinViewport(primary, root, size) && WithinViewport(cancel, root, size) &&
+                AtRight(cancel) && (string)primary.Content == "更新并退出",
+                $"self-upgrade confirmation accessible at {size}");
+            Shot(root, size, 144, output, "self-upgrade-confirm");
+
+            const string operation = "b41382eb3eb04d349d01318a5f683407";
+            card.Render("1.0.0.1", "结果待核对。请先等待原升级器完成。\n操作编号 " + operation, null,
+                canImport: true, canConfirm: false, canReview: true, canCancel: false);
+            Layout(root, size);
+            Check(WithinViewport(review, root, size) && AtRight(review) && detail.Text.Contains(operation)
+                && detail.ActualHeight > 18, $"original review stays visible at {size}");
+            Shot(root, size, 144, output, "self-upgrade-review");
+            Check(WithinViewport(refresh, root, size) && refresh.ActualWidth == 44 && refresh.ActualHeight == 44 &&
+                refresh.Focusable && refresh.Content is Canvas { Width: 20, Height: 20, IsHitTestVisible: false } icon &&
+                icon.Children.Count == 1 && icon.Children[0] is System.Windows.Shapes.Path { Data: not null } &&
+                AutomationProperties.GetName(refresh) == "刷新状态" && (string)refresh.ToolTip == "刷新状态",
+                $"maintenance refresh keeps a named 44 DIP icon at {size}");
+
+            card.RenderCloud("检查云端更新", true, null, false);
+            card.Render("1.0.0.1", "暂无法连接云端。可选择本地升级 EXE。\n操作编号 " + operation, null,
+                canImport: true, canConfirm: false, canReview: true, canCancel: false);
+            Layout(root, size);
+            Check(WithinViewport(primary, root, size) && WithinViewport(review, root, size) &&
+                WithinViewport(cloud, root, size) && AtRight(cloud) && cloud.ActualHeight >= 44 &&
+                primary.IsEnabled && review.IsEnabled && AutomationProperties.GetName(cloud) == "检查云端更新",
+                $"cloud, local fallback and original receipt remain accessible at {size}");
+            Shot(root, size, 144, output, "self-upgrade-cloud-offline");
+
+            card.RenderCloud("正在下载…", false, 42, true);
+            card.Render("1.0.0.1", null, null,
+                canImport: false, canConfirm: false, canReview: false, canCancel: false);
+            Layout(root, size);
+            Check(WithinViewport(cancel, root, size) && AtRight(cancel) && cancel.IsEnabled &&
+                progress.Value == 42 && WithinViewport(progress, root, size, 6) && progress.ActualWidth >= 100,
+                $"cloud download can be cancelled and shows progress at {size}");
+            Shot(root, size, 144, output, "self-upgrade-cloud-transfer");
+        }
+
+        bool AtRight(Button action) =>
+            Math.Abs(action.TranslatePoint(new Point(action.ActualWidth, 0), border).X -
+                (border.ActualWidth - border.Padding.Right - border.BorderThickness.Right)) <= 1.5;
+    }
     private static void CheckLayout(string output)
     {
         string roleFile = Path.Combine(output, "role-" + Guid.NewGuid().ToString("N") + ".txt");
@@ -363,9 +469,9 @@ internal static partial class Program
         root.UpdateLayout();
     }
 
-    private static bool WithinViewport(FrameworkElement element, FrameworkElement root, Size size)
+    private static bool WithinViewport(FrameworkElement element, FrameworkElement root, Size size, double minHeight = 44)
     {
-        if (!Visible(element) || element.ActualHeight < 44) return false;
+        if (!Visible(element) || element.ActualHeight < minHeight) return false;
         var point = element.TranslatePoint(new Point(), root);
         return point.X >= 0 && point.Y >= 0 && point.X + element.ActualWidth <= size.Width + 1 &&
             point.Y + element.ActualHeight <= size.Height + 1;

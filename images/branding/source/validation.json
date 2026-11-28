@@ -1,0 +1,78 @@
+{
+  "ico_frames": {
+    "16": {
+      "exact_rgba_match": true,
+      "gap_alpha_min": 0,
+      "variant": "small"
+    },
+    "20": {
+      "exact_rgba_match": true,
+      "gap_alpha_min": 0,
+      "variant": "small"
+    },
+    "24": {
+      "exact_rgba_match": true,
+      "gap_alpha_min": 0,
+      "variant": "small"
+    },
+    "32": {
+      "exact_rgba_match": true,
+      "gap_alpha_min": 0,
+      "variant": "small"
+    },
+    "48": {
+      "exact_rgba_match": true,
+      "gap_alpha_min": 0,
+      "variant": "small"
+    },
+    "64": {
+      "exact_rgba_match": true,
+      "gap_alpha_min": 0,
+      "variant": "small"
+    },
+    "128": {
+      "exact_rgba_match": true,
+      "gap_alpha_min": 0,
+      "variant": "standard"
+    },
+    "256": {
+      "exact_rgba_match": true,
+      "gap_alpha_min": 0,
+      "variant": "standard"
+    }
+  },
+  "svg": {
+    "npdownloader-logo-mono-light.svg": {
+      "paths": 2,
+      "embedded_images": 0,
+      "gradient_stops": []
+    },
+    "npdownloader-logo-mono.svg": {
+      "paths": 2,
+      "embedded_images": 0,
+      "gradient_stops": []
+    },
+    "npdownloader-logo-small.svg": {
+      "paths": 2,
+      "embedded_images": 0,
+      "gradient_stops": [
+        "#147D68",
+        "#2668B2",
+        "#766595",
+        "#AE6D78",
+        "#D97732"
+      ]
+    },
+    "npdownloader-logo.svg": {
+      "paths": 2,
+      "embedded_images": 0,
+      "gradient_stops": [
+        "#147D68",
+        "#2668B2",
+        "#766595",
+        "#AE6D78",
+        "#D97732"
+      ]
+    }
+  }
+}
