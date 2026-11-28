@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -63,6 +64,20 @@ internal static partial class Program
         Shot(root, narrow, 144, output, "classroom-console-progress");
         Check(TextInViewport(Part<TextBlock>(console, "ProgressText"), narrow) && !IsShownInTree(consoleAction, root),
             "secondary progress remains attached to its product");
+
+        Set(view, "_service", new LocalSoftwareService(null, null, Path.Combine(output, "unused-confirmation-cache")));
+        var menu = Part<Button>(view, "MoreActionsButton").ContextMenu;
+        var uninstall = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "卸载 NPEduTools"));
+        uninstall.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var confirmation = Part<FrameworkElement>(view, "UninstallConfirmPanel");
+        Check(IsShownInTree(confirmation, root), "local uninstall confirmation is displayed before refresh");
+        var refresh = Part<Button>(shell, "SoftwareHeaderRefreshButton");
+        Click(refresh);
+        Layout(root, narrow);
+        Check(IsShownInTree(confirmation, root) && refresh.ToolTip is string hint && hint.Contains("只检查 NPEduConsole"),
+            "global refresh preserves the original uninstall confirmation and describes its scope");
+        Click(Part<Button>(view, "CancelUninstallButton"));
+        Check(!IsShownInTree(confirmation, root), "explicit cancel still closes the Tools confirmation");
 
         var swatches = new StackPanel { Background = new SolidColorBrush(Color.FromRgb(242, 246, 244)) };
         swatches.Children.Add(Swatch(toolsHero));

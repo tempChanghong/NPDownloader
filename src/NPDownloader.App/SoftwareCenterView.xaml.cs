@@ -55,7 +55,8 @@ namespace NPDownloader.App
             _ => null
         };
         internal string CloudHeaderStatus { get; private set; } = "";
-        internal string? RefreshHelpText => _lastCheck is { } time ? $"上次核对本机 {time:HH:mm:ss}" : null;
+        internal string? RefreshHelpText => _confirmingUninstall ? "NPEduTools 正在确认卸载，刷新只检查 NPEduConsole。"
+            : _lastCheck is { } time ? $"上次核对本机 {time:HH:mm:ss}" : null;
 
         public SoftwareCenterView()
         {
@@ -259,18 +260,17 @@ namespace NPDownloader.App
             CatalogNoticeText.Text = shared ? "" : VisibleCatalogProblem ?? "";
             CatalogNoticeBorder.Visibility = CatalogNoticeText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             ConsoleCard.SuppressCloudProblem(shared);
-            bool toolsBusy = _reading || _operation != ActiveOperation.None;
+            bool toolsBusy = _reading || _confirmingUninstall || _operation != ActiveOperation.None;
             CanRefresh = !toolsBusy || !ConsoleCard.IsBusy;
             HeaderStateChanged?.Invoke();
         }
 
         private async Task ReadStateAsync()
         {
-            if (_disposed || _service is null || _reading || _operation != ActiveOperation.None) return;
+            if (_disposed || _service is null || _reading || _confirmingUninstall || _operation != ActiveOperation.None) return;
             var cts = new CancellationTokenSource();
             _readCts = cts;
             _reading = _readingLocal = true;
-            _confirmingUninstall = false;
             Render();
             try
             {
@@ -547,7 +547,7 @@ namespace NPDownloader.App
 
         private void UninstallClicked(object sender, RoutedEventArgs e)
         {
-            if (_disposed || _readingLocal || _operation != ActiveOperation.None) return;
+            if (_disposed || _readingLocal || _confirmingUninstall || _operation != ActiveOperation.None) return;
             var snapshot = _snapshot;
             if (snapshot is not { InstallationState: "INSTALLED", BlockReason: null } ||
                 string.IsNullOrWhiteSpace(snapshot.InstalledVersion))
