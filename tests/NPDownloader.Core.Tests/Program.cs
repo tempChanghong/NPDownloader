@@ -127,7 +127,7 @@ internal static partial class Program
     }
     private static int Run()
     {
-        Check(false, "CI_MAIN_GATE_EXPECTED_FAILURE"); string home = Path.Combine(Path.GetTempPath(), "NPDownloader-Core-" + Guid.NewGuid().ToString("N"));
+        string home = Path.Combine(Path.GetTempPath(), "NPDownloader-Core-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(home);
         try
         {
