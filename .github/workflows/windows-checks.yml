@@ -2,7 +2,9 @@ name: Downloader Windows checks
 
 on:
   push:
-    branches: ['ci/actions-pilot/**']
+    branches:
+      - ci/actions-pilot/green
+      - ci/actions-pilot/red
   pull_request:
     branches: ['main']
   workflow_dispatch:
@@ -34,6 +36,10 @@ jobs:
           package-manager-cache: false
       - name: Build solution
         run: dotnet build NPDownloader.slnx -c Release --nologo
+      - name: Use the runner's writable temporary directory
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - name: Core checks
         run: |
           & ./tests/NPDownloader.Core.Tests/bin/Release/net48/NPDownloader.Core.Tests.exe
