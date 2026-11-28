@@ -219,6 +219,8 @@ namespace NPDownloader.App
         internal bool IsChangingInstallation =>
             _operation is ActiveOperation.Installing or ActiveOperation.Updating or ActiveOperation.Uninstalling;
 
+        internal bool HasActiveMaintenance => IsChangingInstallation || ConsoleCard.IsChangingInstallation;
+
         internal void Initialize(LocalSoftwareService service, ConsoleDownloadService consoleService)
         {
             if (service is null) throw new ArgumentNullException(nameof(service));

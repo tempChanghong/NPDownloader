@@ -8,7 +8,8 @@ param(
     [string]$ConsoleReleaseManifestUri,
     [string]$ToolsBundle,
     [string]$ConsoleManifest,
-    [string]$ConsoleInstallerManifest
+    [string]$ConsoleInstallerManifest,
+    [System.Security.Cryptography.X509Certificates.X509Certificate2[]]$SelfUpgradeSignerCertificates
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,6 +35,7 @@ try {
     foreach ($name in @('SoftwareCatalogUri', 'ConsoleReleaseManifestUri')) {
         if ($PSBoundParameters.ContainsKey($name)) { $publish[$name] = $PSBoundParameters[$name] }
     }
+    if ($SelfUpgradeSignerCertificates) { $publish.SelfUpgradeSignerCertificates = $SelfUpgradeSignerCertificates }
     & "$PSScriptRoot/Publish-Downloader.ps1" @publish | Out-Host
     $names = @('NPDownloader.exe', 'NPDownloader.exe.config', 'NPDownloader.Worker.exe',
         'NPDownloader.Worker.exe.config', 'NPDownloader.Core.dll')

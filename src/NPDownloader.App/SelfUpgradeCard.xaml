@@ -1,0 +1,173 @@
+<UserControl x:Class="NPDownloader.App.SelfUpgradeCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.AutomationId="SelfUpgradeCard"
+             AutomationProperties.Name="NPDownloader 更新"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <Border x:Name="CardBorder"
+            Background="#F7FBF8"
+            BorderBrush="#D4E6DA"
+            BorderThickness="1"
+            CornerRadius="12"
+            Padding="14,10">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <WrapPanel VerticalAlignment="Center" Margin="0,2,12,2">
+                <Border Width="4"
+                        Height="16"
+                        CornerRadius="2"
+                        Background="#15803D"
+                        VerticalAlignment="Center"
+                        Margin="0,0,8,0" />
+
+                <TextBlock x:Name="TitleText"
+                           Text="NPDownloader 更新"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           Foreground="#143322"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="SelfUpgradeTitleText" />
+
+                <Border x:Name="VersionBadge"
+                        Background="#E6F4EA"
+                        BorderBrush="#B9DFC5"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="8,2"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                    <TextBlock x:Name="VersionText"
+                               FontSize="12.5"
+                               FontWeight="SemiBold"
+                               Foreground="#166534"
+                               VerticalAlignment="Center"
+                               AutomationProperties.AutomationId="SelfUpgradeVersionText"
+                               AutomationProperties.Name="当前版本或更新版本" />
+                </Border>
+            </WrapPanel>
+
+            <StackPanel Grid.Column="1" MaxWidth="430" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <WrapPanel Orientation="Horizontal" FlowDirection="RightToLeft" HorizontalAlignment="Right" Margin="0,0,-4,0">
+                    <Button x:Name="CancelButton"
+                            Content="取消"
+                            Style="{DynamicResource QuietAction}"
+                            FlowDirection="LeftToRight"
+                            MinHeight="44"
+                            MinWidth="72"
+                            Margin="4,2"
+                            TabIndex="3"
+                            Visibility="Collapsed"
+                            Click="OnCancelClick"
+                            AutomationProperties.AutomationId="SelfUpgradeCancelButton"
+                            AutomationProperties.Name="取消更新" />
+
+                    <Button x:Name="CloudActionButton"
+                            Content="检查云端更新"
+                            Style="{DynamicResource TouchPrimary}"
+                            FlowDirection="LeftToRight"
+                            MinHeight="44"
+                            MinWidth="108"
+                            Margin="4,2"
+                            TabIndex="2"
+                            Visibility="Collapsed"
+                            Click="OnCloudActionClick"
+                            AutomationProperties.AutomationId="SelfUpgradeCloudActionButton"
+                            AutomationProperties.Name="检查云端更新" />
+
+                    <Button x:Name="ReviewButton"
+                            Content="核对原操作"
+                            Style="{DynamicResource TouchAction}"
+                            FlowDirection="LeftToRight"
+                            MinHeight="44"
+                            MinWidth="100"
+                            Margin="4,2"
+                            TabIndex="1"
+                            Visibility="Collapsed"
+                            Click="OnReviewClick"
+                            AutomationProperties.AutomationId="SelfUpgradeReviewButton"
+                            AutomationProperties.Name="核对原操作" />
+
+                    <Button x:Name="PrimaryActionButton"
+                            Content="选择本地升级 EXE"
+                            Style="{DynamicResource TouchPrimary}"
+                            FlowDirection="LeftToRight"
+                            MinHeight="44"
+                            MinWidth="108"
+                            Margin="4,2"
+                            TabIndex="0"
+                            Click="OnPrimaryActionClick"
+                            AutomationProperties.AutomationId="SelfUpgradePrimaryActionButton"
+                            AutomationProperties.Name="选择本地升级 EXE" />
+                </WrapPanel>
+
+                <Grid x:Name="CloudProgressPanel" Margin="4,4,0,2" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ProgressBar x:Name="CloudProgressBar"
+                                 Height="6"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 VerticalAlignment="Center"
+                                 Foreground="#15803D"
+                                 Background="#DCECE1"
+                                 BorderThickness="0"
+                                 AutomationProperties.AutomationId="SelfUpgradeCloudProgressBar"
+                                 AutomationProperties.Name="云端更新下载进度" />
+                    <TextBlock x:Name="CloudProgressText"
+                               Grid.Column="1"
+                               Margin="8,0,0,0"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#166534"
+                               AutomationProperties.AutomationId="SelfUpgradeCloudProgressText" />
+                </Grid>
+            </StackPanel>
+
+            <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+                <Border x:Name="FileNameContainer"
+                        Background="#EFF6F1"
+                        BorderBrush="#D8E8DD"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="8,3"
+                        Margin="0,4,0,0"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                    <TextBlock x:Name="FileNameText"
+                               MaxWidth="360"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource Muted}"
+                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="NoWrap"
+                               VerticalAlignment="Center"
+                               ToolTipService.InitialShowDelay="200"
+                               AutomationProperties.AutomationId="SelfUpgradeFileNameText"
+                               AutomationProperties.Name="更新包文件名" />
+                </Border>
+
+                <TextBlock x:Name="DetailText"
+                           Margin="0,6,0,0"
+                           FontSize="12.5"
+                           LineHeight="18"
+                           Foreground="{DynamicResource Muted}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           AutomationProperties.AutomationId="SelfUpgradeDetailText"
+                           AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

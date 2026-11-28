@@ -5,11 +5,13 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Condition="'$(SelfUpgradeSignersFile)' != ''" Include="$(SelfUpgradeSignersFile)" LogicalName="NPDownloader.SelfUpgradeSigners.txt" />
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Xml.Linq" />
+    <InternalsVisibleTo Include="NPDownloader" />
     <InternalsVisibleTo Include="NPDownloader.Worker" />
     <InternalsVisibleTo Include="NPDownloader.Worker.Checks" />
     <InternalsVisibleTo Include="NPDownloader.Core.Tests" />

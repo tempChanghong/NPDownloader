@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:NPDownloader.App"
         Title="NPDownloader" Width="1024" Height="640" MinWidth="680" MinHeight="440"
+        Icon="/NPDownloader;component/Assets/npdownloader.ico"
         WindowStartupLocation="CenterScreen" Background="#F4F7F5" Foreground="#1F2D27"
         FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14" UseLayoutRounding="True">
   <WindowChrome.WindowChrome>
@@ -15,6 +16,7 @@
         <ResourceDictionary Source="/NPDownloader;component/ControlStyles.xaml" />
       </ResourceDictionary.MergedDictionaries>
       <SolidColorBrush x:Key="Muted">#52655A</SolidColorBrush>
+      <PathGeometry x:Key="RefreshGlyph" Figures="M 15.37,13.1 A 6.2,6.2 0 1 1 14.38,5.62 M 14.38,2.8 V 5.62 H 11.56" />
       <Style x:Key="CaptionButton" TargetType="Button">
         <Setter Property="Width" Value="44" />
         <Setter Property="Height" Value="44" />
@@ -100,12 +102,8 @@
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
           <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-            <Border Width="26" Height="26" CornerRadius="7" Background="#1B624E">
-              <Viewbox Width="17" Height="17"><Canvas Width="20" Height="20">
-                <Path Data="M10,3 V13 M6,9 L10,13 14,9 M3,13 V17 H17 V13"
-                      Stroke="White" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
-              </Canvas></Viewbox>
-            </Border>
+            <Image Width="26" Height="26" Source="/NPDownloader;component/Assets/npdownloader.png"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
             <TextBlock Text="NPDownloader" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="15"
                        Margin="9,0,0,0" VerticalAlignment="Center" />
           </StackPanel>
@@ -187,7 +185,7 @@
               <Canvas Width="20" Height="20" IsHitTestVisible="False">
                 <Path Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                       StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                      Data="M 15.37,13.1 A 6.2,6.2 0 1 1 14.38,5.62 M 14.38,2.8 V 5.62 H 11.56" />
+                      Data="{StaticResource RefreshGlyph}" />
               </Canvas>
             </Button>
           </WrapPanel>
@@ -212,7 +210,7 @@
                                     Margin="12,0,0,0" Visibility="Collapsed" />
                 </Grid>
               </Border>
-              <ContentPresenter Grid.Row="1" ContentSource="SelectedContent" />
+              <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent" />
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="SelectedIndex" Value="0">
@@ -224,7 +222,12 @@
 
         <TabItem Header="NP 软件" Style="{StaticResource NavTabItem}"
                  AutomationProperties.AutomationId="SoftwareCenterTab">
-          <local:SoftwareCenterView x:Name="SoftwareCenter" />
+          <DockPanel>
+            <Button x:Name="SelfUpgradeReviewLink" DockPanel.Dock="Top" Style="{StaticResource QuietAction}"
+                    Margin="24,6,24,0" HorizontalAlignment="Left" Content="上次更新 · 核对结果"
+                    Visibility="Collapsed" Click="JumpToSelfUpgrade" />
+            <local:SoftwareCenterView x:Name="SoftwareCenter" />
+          </DockPanel>
         </TabItem>
 
         <TabItem Header="学校维护" Style="{StaticResource NavTabItem}"
@@ -241,9 +244,19 @@
                   </WrapPanel>
                   <TextBlock x:Name="LastCheck" Margin="0,4,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
                 </StackPanel>
-                <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource QuietAction}" Content="刷新状态"
-                        VerticalAlignment="Center" Click="RefreshClicked" />
+                <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource QuietAction}"
+                        Width="44" Height="44" Padding="0" VerticalAlignment="Center" Click="RefreshClicked"
+                        ToolTip="刷新状态" ToolTipService.ShowOnDisabled="True"
+                        AutomationProperties.Name="刷新状态" AutomationProperties.AutomationId="RefreshButton">
+                  <Canvas Width="20" Height="20" IsHitTestVisible="False">
+                    <Path Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Data="{StaticResource RefreshGlyph}" />
+                  </Canvas>
+                </Button>
               </Grid>
+
+              <local:SelfUpgradeCard x:Name="SelfUpdate" Margin="0,0,0,14" />
 
               <local:SchoolAccessPresetCard x:Name="SchoolPresetCard" Margin="0,0,0,14" />
 
