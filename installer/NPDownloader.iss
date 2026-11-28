@@ -1,4 +1,4 @@
-﻿#if VER < EncodeVer(7, 1, 0)
+#if VER < EncodeVer(7, 1, 0)
   #error Inno Setup 7.1.0 or newer is required
 #endif
 #ifndef PayloadRoot
@@ -105,6 +105,11 @@ Source: "{#PayloadRoot}\bundled\NPEduTools.npupdate.zip"; DestDir: "{app}\bundle
 Source: "{#PayloadRoot}\bundled\NPEduConsole.zip"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist nocompression
 Source: "{#PayloadRoot}\bundled\tools-release.json"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist
 Source: "{#PayloadRoot}\bundled\console-release.json"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist
+#ifdef ConsoleInstaller
+Source: "{#PayloadRoot}\bundled\NPEduConsole-setup.exe"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist nocompression
+Source: "{#PayloadRoot}\bundled\console-installer.json"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist
+Source: "{#PayloadRoot}\bundled\console-installer.json.sig"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist
+#endif
 #endif
 
 [Icons]

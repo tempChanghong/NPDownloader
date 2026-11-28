@@ -29,6 +29,22 @@ NPDownloader 使用 Windows x64 和 .NET Framework 4.8。使用 `scripts/New-Dow
 
 安装 NPDownloader 后，在「NP 软件」里选择「安装内置版」或「保存内置 ZIP」。NPEduTools 走 Windows 安装器并复核安装登记和文件。已安装或安装状态不明时，不用内置版覆盖。NPEduConsole 保存后完整解压使用。两件都可在没有 GitHub 和软件目录连接时取得。后续更新从构建时指定的学校可访问 HTTPS 目录读取，内置版本始终单独标明。
 
+### 安装与更新 NPEduConsole
+
+NPEduConsole 仍提供固定的 `console-release.json` 和便携 ZIP。另由发行人员在同一份发布目录生成签名安装清单。目录中应已有同次构建的安装 EXE、ZIP 和 ZIP 清单。
+
+```powershell
+./scripts/New-ConsoleInstallerManifest.ps1 -ReleaseDirectory $consoleRelease -PublisherCertificate $publisherCertificate
+```
+
+生成的 `console-installer.json` 和 `console-installer.json.sig` 由 Downloader 内置公钥验证。清单包含四段 Windows 文件版本、安装 EXE 的长度和 SHA-256，以及同一构建的主程序 SHA-256。将安装 EXE 和安装清单两文件放在已有 `console-release.json` 的同一 HTTPS 目录。签名私钥留在发行端。若对 EXE 做 Windows Authenticode 签名，请先签 EXE，再生成安装清单。
+
+Downloader 把下载的真实 HTTPS 地址交给 Windows 附件管理器，沿用当前用户的 Windows 安全策略。
+
+构建新的离线组合包时，在 `-ToolsBundle`、`-ConsoleManifest` 之外，将 `-ConsoleInstallerManifest` 指向签名清单。组包会交叉核对签名、EXE 和 ZIP，把 Console EXE 和 ZIP 同时带入。旧组合包仍可保存已有的便携 ZIP。
+
+从当前 Windows 用户桌面正常打开 NPDownloader。Console 一键安装按当前用户写入 `%LOCALAPPDATA%\Programs\NPEduConsole`。已装版本可打开，有更高的已验证云端版本时可手动更新。升级前关闭安装版。结果以当前用户的登记和实际主程序为准，重开后可点「核对本机」。便携 ZIP 从软件卡的次级入口获取。
+
 ### 学校接入预配置
 
 学校管理员可在 NPEduConsole 的「教室设备 → 教室接入配置」核对当前学校并导出。Console 从已登录的 KV 读取当前账号有权管理的学校，使用原后端地址，支持无启用学期的学校。教室端也可在 NPDownloader 首页的「学校接入」选择「新建配置」，填写后端根地址、学校名称和可选校码，再导出文件。手工录入不要求联网。导出和「用于设置 NPEduTools」是两个独立操作。切换页签或收起表单后，在本次运行中可以继续同一份草稿。「取消」会放弃当前草稿。

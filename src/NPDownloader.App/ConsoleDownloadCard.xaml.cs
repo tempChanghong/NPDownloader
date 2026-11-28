@@ -12,16 +12,23 @@ namespace NPDownloader.App
 {
     public partial class ConsoleDownloadCard : UserControl
     {
+        private bool _featured;
         private static readonly Brush FeedbackNormalFg = new SolidColorBrush(Color.FromRgb(82, 101, 90));
         private static readonly Brush FeedbackErrorFg = new SolidColorBrush(Color.FromRgb(180, 35, 24));
 
         private ConsoleDownloadService? _service;
         private ConsoleDownloadListing? _listing;
+        private ConsoleSetupListing? _installerListing;
+        private ConsoleInstallState? _installed;
+        private ConsoleSetupRelease? _bundledSetup;
         private CancellationTokenSource? _readCts;
         private CancellationTokenSource? _downloadCts;
         private bool _reading;
         private bool _downloading;
         private bool _disposed;
+        private bool _installing;
+        private bool _nativeInFlight;
+        private bool _checking;
         private string? _downloadingVersion;
 
         public ConsoleDownloadCard()
@@ -31,8 +38,15 @@ namespace NPDownloader.App
 
         internal event Action? StateChanged;
 
-        internal bool IsBusy => _reading || _downloading;
-        internal string? CloudProblem => _reading ? null : _listing?.Problem;
+        internal bool IsBusy => _reading || _downloading || _checking;
+        internal string? CloudProblem
+        {
+            get
+            {
+                var problem = _installerListing?.Problem ?? _listing?.Problem;
+                return _reading || problem == FeedbackText.Text ? null : problem;
+            }
+        }
 
         internal void SuppressCloudProblem(bool suppress)
         {
@@ -50,7 +64,12 @@ namespace NPDownloader.App
 
         internal Task RefreshAsync(bool clearFeedback = true)
         {
-            if (clearFeedback && !_downloading) SetFeedback(null);
+            if (!_downloading)
+            {
+                _installed = _service?.Installer?.ReadLocal();
+                _bundledSetup = _service?.Installer?.BuiltIn;
+                Render();
+            }
             return ReadListingAsync();
         }
 
@@ -67,8 +86,18 @@ namespace NPDownloader.App
             Grid.SetRow(ActionPanel, narrow ? 1 : 0);
             Grid.SetColumn(ActionPanel, narrow ? 0 : 1);
             ActionPanel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            ActionPanel.Margin = narrow ? new Thickness(0, 8, 0, 0) : new Thickness(0);
+            ActionPanel.Margin = narrow ? new Thickness(ConsoleProductIcon.Width + ConsoleProductIcon.Margin.Right, 8, 0, 0) : new Thickness(0);
             InfoPanel.Margin = narrow ? new Thickness(0) : new Thickness(0, 0, 18, 0);
+        }
+
+        internal void ApplyProductEmphasis(bool primary)
+        {
+            if (Content is Border surface)
+                surface.Padding = primary ? new Thickness(22, 20, 22, 20) : new Thickness(18, 13, 18, 13);
+            ConsoleProductTitle.FontSize = primary ? 24 : 18;
+            ConsoleProductIcon.Width = ConsoleProductIcon.Height = primary ? 44 : 30;
+            _featured = primary;
+            Render();
         }
 
         private static void CancelAndDispose(ref CancellationTokenSource? source)
@@ -90,9 +119,12 @@ namespace NPDownloader.App
             Render();
             try
             {
-                var listing = await _service.ReadAsync(cts.Token);
+                var zip = _service.ReadAsync(cts.Token);
+                var setup = _service.Installer?.ReadCloudAsync(cts.Token) ?? Task.FromResult(new ConsoleSetupListing(null, null));
+                await Task.WhenAll(zip, setup);
                 if (_disposed || _readCts != cts) return;
-                _listing = listing;
+                _listing = await zip;
+                _installerListing = await setup;
             }
             catch (OperationCanceledException) when (_disposed || cts.IsCancellationRequested)
             {
@@ -102,7 +134,9 @@ namespace NPDownloader.App
             {
                 if (_disposed || _readCts != cts) return;
                 _listing = null;
-                SetFeedback($"读取 NPEduConsole 下载清单失败：{SanitizeError(ex)}", isError: true);
+                _installerListing = null;
+                if (!_downloading && string.IsNullOrEmpty(FeedbackText.Text))
+                    SetFeedback($"读取 NPEduConsole 下载清单失败：{SanitizeError(ex)}", isError: true);
             }
             finally
             {
@@ -113,6 +147,106 @@ namespace NPDownloader.App
                     _reading = false;
                     if (!_disposed) Render();
                 }
+            }
+        }
+
+        private enum PrimaryAction { None, Inspect, Open, InstallBuiltIn, InstallCloud, Update }
+
+        private (PrimaryAction Action, ConsoleSetupRelease? Release, string Text) CurrentAction()
+        {
+            if (_installed?.Pending == true) return (PrimaryAction.Inspect, null, "核对本机");
+            if (_installed?.State == "INSTALLED")
+            {
+                if (_installerListing?.Release is { } update && update.FileVersion > _installed.FileVersion)
+                    return (PrimaryAction.Update, update, $"更新到 {update.Version}");
+                return (PrimaryAction.Open, null, "打开");
+            }
+            if (_installed?.State == "NOT_INSTALLED")
+            {
+                if (_bundledSetup is { } builtIn) return (PrimaryAction.InstallBuiltIn, builtIn, "安装内置版");
+                if (_installerListing?.Release is { } cloud) return (PrimaryAction.InstallCloud, cloud, "安装云端版");
+            }
+            return (PrimaryAction.None, null, "");
+        }
+
+        private async void PrimaryActionClicked(object sender, RoutedEventArgs e)
+        {
+            var installer = _service?.Installer;
+            if (_disposed || _downloading || _checking || installer is null) return;
+            var action = CurrentAction();
+            if (action.Action == PrimaryAction.Open)
+            {
+                var opened = installer.OpenInstalled();
+                if (!opened.Succeeded) SetFeedback(opened.Message, isError: true);
+                return;
+            }
+            if (action.Action == PrimaryAction.Inspect)
+            {
+                _checking = true;
+                Render();
+                try
+                {
+                    var inspected = await Task.Run(installer.InspectPending);
+                    if (_disposed) return;
+                    _installed = installer.ReadLocal();
+                    SetFeedback(inspected.Message, isError: !inspected.Succeeded);
+                }
+                finally
+                {
+                    _checking = false;
+                    if (!_disposed) Render();
+                }
+                return;
+            }
+            if (action.Release is not { } target) return;
+
+            // An offline install may start while cloud/ZIP inventory is still loading.
+            if (_reading)
+            {
+                CancelAndDispose(ref _readCts);
+                _reading = false;
+            }
+            var cts = new CancellationTokenSource();
+            _downloadCts = cts;
+            _downloading = _installing = true;
+            _downloadingVersion = target.Version;
+            SetFeedback(null);
+            SetProgress("正在校验安装包…", 0, indeterminate: true);
+            Render();
+            var progress = new Progress<ConsoleInstallProgress>(step =>
+            {
+                if (_disposed || _downloadCts != cts) return;
+                _nativeInFlight |= step.Stage is "INSTALL" or "CHECK";
+                string message = step.Stage switch
+                {
+                    "DOWNLOAD" => $"正在下载 {target.Version} · {step.Percent ?? 0}%",
+                    "INSTALL" => $"正在安装 {target.Version}…",
+                    "CHECK" => "正在核对本机安装…",
+                    _ => "正在校验安装包…"
+                };
+                SetProgress(message, step.Percent ?? 0, indeterminate: step.Percent is null);
+                CancelDownloadButton.Visibility = _nativeInFlight ? Visibility.Collapsed : Visibility.Visible;
+            });
+            try
+            {
+                var result = await installer.InstallAsync(target, action.Action == PrimaryAction.InstallBuiltIn, progress, cts.Token);
+                if (!_disposed) SetFeedback(result.Message, isError: !result.Succeeded);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                if (!_disposed) SetFeedback("已取消准备，尚未启动安装。");
+            }
+            catch (Exception ex)
+            {
+                if (!_disposed) SetFeedback($"安装需要核对：{SanitizeError(ex)}", isError: true);
+            }
+            finally
+            {
+                if (_downloadCts == cts) _downloadCts = null;
+                cts.Dispose();
+                _downloading = _installing = _nativeInFlight = false;
+                _downloadingVersion = null;
+                if (!_disposed) await RefreshAsync(clearFeedback: false);
             }
         }
 
@@ -270,9 +404,9 @@ namespace NPDownloader.App
 
         private void CancelDownloadClicked(object sender, RoutedEventArgs e)
         {
-            if (!_downloading || _downloadCts is null) return;
+            if (!_downloading || _downloadCts is null || _nativeInFlight) return;
             CancelDownloadButton.IsEnabled = false;
-            ProgressText.Text = $"正在取消 NPEduConsole {_downloadingVersion} 压缩包操作…";
+            ProgressText.Text = _installing ? "正在取消安装准备…" : $"正在取消 NPEduConsole {_downloadingVersion} 压缩包操作…";
             try { _downloadCts.Cancel(); }
             catch (ObjectDisposedException) { }
         }
@@ -286,46 +420,61 @@ namespace NPDownloader.App
 
             ProgressPanel.Visibility = _downloading ? Visibility.Visible : Visibility.Collapsed;
             CancelDownloadButton.IsEnabled = _downloading && _downloadCts is { IsCancellationRequested: false };
+            CancelDownloadButton.Visibility = _nativeInFlight ? Visibility.Collapsed : Visibility.Visible;
+            CancelDownloadButton.Content = _installing ? "取消准备" : "取消下载";
 
             if (release is not null && builtIn is not null)
             {
-                VersionLineText.Text = $"云端 {release.Version}（{FormatSize(release.SizeBytes)}） · 内置 {builtIn.Version}（{FormatSize(builtIn.SizeBytes)}） · Windows x64";
-                SummaryText.Text = "便携版，解压后即可使用。";
+                VersionLineText.Text = $"云端 {release.Version}（{FormatSize(release.SizeBytes)}） · 内置 {builtIn.Version}（{FormatSize(builtIn.SizeBytes)}）";
             }
             else if (release is not null)
             {
-                VersionLineText.Text = $"版本 {release.Version}　·　{FormatSize(release.SizeBytes)}　·　Windows x64";
-                SummaryText.Text = "便携版，解压后即可使用。";
+                VersionLineText.Text = $"版本 {release.Version} · {FormatSize(release.SizeBytes)}";
             }
             else if (builtIn is not null)
             {
-                VersionLineText.Text = $"内置 {builtIn.Version}　·　{FormatSize(builtIn.SizeBytes)}　·　Windows x64";
-                SummaryText.Text = "便携版，解压后即可使用。";
+                VersionLineText.Text = $"内置 {builtIn.Version} · {FormatSize(builtIn.SizeBytes)}";
             }
             else if (_reading)
             {
                 VersionLineText.Text = "Windows x64 · 正在读取可用压缩包…";
-                SummaryText.Text = "";
             }
             else
             {
                 VersionLineText.Text = "Windows x64 · 暂无可下载压缩包";
-                SummaryText.Text = "";
             }
+            bool hasPackage = release is not null || builtIn is not null;
+            var action = CurrentAction();
+            if (_installed is not null)
+                VersionLineText.Text = _installed.State switch
+                {
+                    "INSTALLED" => $"已安装 {_installed.Version}",
+                    "UNKNOWN" => "本机安装待核对",
+                    _ when _bundledSetup is { } setup => $"未安装 · 内置 {setup.Version}",
+                    _ => "未安装"
+                };
+            else if (hasPackage && !_featured) VersionLineText.Text += " · x64 便携版";
+            SummaryText.Text = _installed?.Problem ?? (_installed?.Pending == true ? "上次安装结果待核对。" :
+                _installed is null && hasPackage && _featured ? "Windows x64 便携版，解压即可使用。" : "");
             SummaryText.Visibility = SummaryText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
 
-            bool hasProblem = !string.IsNullOrWhiteSpace(listing?.Problem);
+            bool hasProblem = !string.IsNullOrWhiteSpace(CloudProblem);
             ProblemBorder.Visibility = hasProblem ? Visibility.Visible : Visibility.Collapsed;
-            ProblemText.Text = hasProblem ? listing!.Problem : "";
+            ProblemText.Text = hasProblem ? CloudProblem : "";
+
+            PrimaryActionButton.Content = action.Text;
+            PrimaryActionButton.Visibility = action.Action == PrimaryAction.None ? Visibility.Collapsed : Visibility.Visible;
+            PrimaryActionButton.IsEnabled = !_downloading && !_checking && (!_reading ||
+                action.Action is PrimaryAction.Open or PrimaryAction.Inspect or PrimaryAction.InstallBuiltIn);
+            PortableToggle.Visibility = hasPackage ? Visibility.Visible : Visibility.Collapsed;
+            PortableToggle.IsEnabled = !_downloading;
 
             bool cloudUsable = !_reading && release is not null;
             DownloadZipButton.Content = builtIn is null ? "下载 ZIP" : "下载云端 ZIP";
             DownloadZipButton.Visibility = cloudUsable ? Visibility.Visible : Visibility.Collapsed;
             DownloadZipButton.IsEnabled = !busy && cloudUsable;
-            DownloadZipButton.Style = (Style)FindResource(builtIn is null ? "TouchPrimary" : "TouchAction");
             SaveBuiltInZipButton.Visibility = builtIn is not null ? Visibility.Visible : Visibility.Collapsed;
             SaveBuiltInZipButton.IsEnabled = !_downloading && builtIn is not null;
-            SaveBuiltInZipButton.Style = (Style)FindResource("TouchPrimary");
 
             StateChanged?.Invoke();
         }

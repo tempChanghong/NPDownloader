@@ -28,44 +28,79 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel x:Name="InfoPanel" Grid.Row="0" Grid.Column="0" Margin="0,0,16,0">
-          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock Text="NPEduConsole" FontFamily="Segoe UI" FontSize="19" FontWeight="SemiBold"
-                       VerticalAlignment="Center" Margin="0,0,10,3" />
-            <Border Style="{StaticResource SoftwareRoleLabel}" Background="#E6EEF7" Margin="0,0,0,3">
-              <TextBlock Text="适用于学校管理员" Foreground="#1D4E7A" FontSize="12" FontWeight="SemiBold"
-                         AutomationProperties.AutomationId="ConsoleRoleBadge" />
-            </Border>
-          </WrapPanel>
-          <TextBlock x:Name="VersionLineText" Margin="0,4,0,0" Foreground="{StaticResource Muted}"
-                     Text="Windows x64 · 正在读取可用压缩包…" TextWrapping="Wrap"
-                     AutomationProperties.AutomationId="ConsoleVersionLine" />
-          <TextBlock x:Name="SummaryText" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="21"
-                     Visibility="Collapsed"
-                     AutomationProperties.LiveSetting="Polite"
-                     AutomationProperties.AutomationId="ConsoleSummaryText" />
-          <Border x:Name="ProblemBorder" Background="Transparent" BorderThickness="0"
-                  Padding="0" Margin="0,4,0,0" Visibility="Collapsed">
-            <TextBlock x:Name="ProblemText" Foreground="{StaticResource Muted}" FontSize="13"
-                       TextWrapping="Wrap" LineHeight="19"
+        <Grid x:Name="InfoPanel" Grid.Row="0" Grid.Column="0" Margin="0,0,16,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <Image x:Name="ConsoleProductIcon" Grid.Column="0" Width="32" Height="32" Margin="0,2,12,0"
+                 VerticalAlignment="Top" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                 IsHitTestVisible="False" Focusable="False"
+                 Source="pack://application:,,,/NPDownloader;component/Assets/npeduconsole.png" />
+          <StackPanel Grid.Column="1">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock x:Name="ConsoleProductTitle" Text="NPEduConsole" FontFamily="Segoe UI" FontSize="19"
+                         FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,3" />
+              <Border Style="{StaticResource SoftwareRoleLabel}" Background="#E6EEF7" Margin="0,0,0,3">
+                <TextBlock Text="适用于学校管理员" Foreground="#1D4E7A" FontSize="12" FontWeight="SemiBold"
+                           AutomationProperties.AutomationId="ConsoleRoleBadge" />
+              </Border>
+            </WrapPanel>
+            <TextBlock x:Name="ConsoleProductDescription" Margin="0,3,0,0" Foreground="{StaticResource Muted}"
+                       FontSize="13" TextWrapping="Wrap" LineHeight="19"
+                       Text="供学校管理员管理班级、教师账号和教室大屏。"
+                       AutomationProperties.AutomationId="ConsoleProductDescription" />
+            <TextBlock x:Name="VersionLineText" Margin="0,5,0,0" Foreground="{StaticResource Muted}"
+                       Text="正在核对本机安装…" TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="ConsoleVersionLine" />
+            <TextBlock x:Name="SummaryText" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="21"
+                       Visibility="Collapsed"
                        AutomationProperties.LiveSetting="Polite"
-                       AutomationProperties.AutomationId="ConsoleProblemNotice" />
-          </Border>
-        </StackPanel>
+                       AutomationProperties.AutomationId="ConsoleSummaryText" />
+            <Border x:Name="ProblemBorder" Background="Transparent" BorderThickness="0"
+                    Padding="0" Margin="0,4,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="ProblemText" Foreground="{StaticResource Muted}" FontSize="13"
+                         TextWrapping="Wrap" LineHeight="19"
+                         AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="ConsoleProblemNotice" />
+            </Border>
+          </StackPanel>
+        </Grid>
 
-        <WrapPanel x:Name="ActionPanel" Grid.Row="0" Grid.Column="1" Orientation="Horizontal"
-                   VerticalAlignment="Center" HorizontalAlignment="Right">
-          <Button x:Name="SaveBuiltInZipButton" Style="{StaticResource TouchAction}" Content="保存内置 ZIP"
-                  Margin="0,0,8,6" Click="SaveBuiltInZipClicked" Visibility="Collapsed"
-                  AutomationProperties.AutomationId="ConsoleSaveBuiltInZipButton" />
-          <Button x:Name="DownloadZipButton" Style="{StaticResource TouchPrimary}" Content="下载 ZIP"
-                  Margin="0,0,0,6" Click="DownloadZipClicked" IsEnabled="False"
-                  AutomationProperties.AutomationId="ConsoleDownloadZipButton" />
-        </WrapPanel>
+        <StackPanel x:Name="ActionPanel" Grid.Row="0" Grid.Column="1"
+                    VerticalAlignment="Center" HorizontalAlignment="Right">
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="PrimaryActionButton" Style="{StaticResource TouchPrimary}" Margin="0,0,8,6"
+                    Content="安装" Click="PrimaryActionClicked" Visibility="Collapsed"
+                    AutomationProperties.AutomationId="ConsolePrimaryAction" />
+            <ToggleButton x:Name="PortableToggle" MinHeight="44" Padding="14,0" Margin="0,0,0,6"
+                          Background="Transparent" Foreground="#52655A" BorderBrush="#D7E3D9" BorderThickness="1"
+                          Cursor="Hand" Content="便携 ZIP ▾" Visibility="Collapsed"
+                          AutomationProperties.Name="获取便携 ZIP" AutomationProperties.AutomationId="ConsolePortableToggle" />
+          </WrapPanel>
+          <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
+            <WrapPanel.Style>
+              <Style TargetType="WrapPanel">
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsChecked, ElementName=PortableToggle}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </WrapPanel.Style>
+            <Button x:Name="SaveBuiltInZipButton" Style="{StaticResource TouchAction}" Content="保存内置 ZIP"
+                    Margin="0,0,8,6" Click="SaveBuiltInZipClicked" Visibility="Collapsed"
+                    AutomationProperties.AutomationId="ConsoleSaveBuiltInZipButton" />
+            <Button x:Name="DownloadZipButton" Style="{StaticResource TouchAction}" Content="下载便携 ZIP"
+                    Margin="0,0,0,6" Click="DownloadZipClicked" Visibility="Collapsed"
+                    AutomationProperties.AutomationId="ConsoleDownloadZipButton" />
+          </WrapPanel>
+        </StackPanel>
       </Grid>
 
-      <Border x:Name="ProgressPanel" Background="#F4F7F5" BorderBrush="#D7E3D9" BorderThickness="1"
-              CornerRadius="8" Padding="12,10" Margin="0,10,0,0" Visibility="Collapsed"
+      <Border x:Name="ProgressPanel" BorderBrush="#D7E3D9" BorderThickness="0,1,0,0"
+              Padding="0,10,0,0" Margin="0,10,0,0" Visibility="Collapsed"
               AutomationProperties.AutomationId="ConsoleProgressPanel">
         <Grid>
           <Grid.ColumnDefinitions>

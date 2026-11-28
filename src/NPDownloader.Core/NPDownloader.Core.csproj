@@ -13,5 +13,6 @@
     <InternalsVisibleTo Include="NPDownloader.Worker" />
     <InternalsVisibleTo Include="NPDownloader.Worker.Checks" />
     <InternalsVisibleTo Include="NPDownloader.Core.Tests" />
+    <InternalsVisibleTo Include="NPDownloader.ConsoleGuestChecks" />
   </ItemGroup>
 </Project>

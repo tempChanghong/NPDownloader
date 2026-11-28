@@ -7,7 +7,8 @@ param(
     [string]$SoftwareCatalogUri,
     [string]$ConsoleReleaseManifestUri,
     [string]$ToolsBundle,
-    [string]$ConsoleManifest
+    [string]$ConsoleManifest,
+    [string]$ConsoleInstallerManifest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,15 +21,20 @@ $combo = !!$ToolsBundle -or !!$ConsoleManifest
 if ($combo -and (!$ToolsBundle -or !$ConsoleManifest)) {
     throw 'Supply both ToolsBundle and ConsoleManifest to build the offline combination.'
 }
+if ($ConsoleInstallerManifest -and !$combo) { throw 'The Console installer belongs to an offline combination.' }
 . "$PSScriptRoot/Read-ToolsBundle.ps1"
+. "$PSScriptRoot/Read-ConsoleInstallerRelease.ps1"
 
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw 'Choose a new output directory for this installer.' }
 $scratch = [IO.Directory]::CreateTempSubdirectory('npdownloader-setup-').FullName
 try {
     $payload = Join-Path $scratch 'payload'
-    & "$PSScriptRoot/Publish-Downloader.ps1" -PublisherCertificate $PublisherCertificate -OutputDirectory $payload `
-        -SoftwareCatalogUri $SoftwareCatalogUri -ConsoleReleaseManifestUri $ConsoleReleaseManifestUri | Out-Host
+    $publish = @{ PublisherCertificate = $PublisherCertificate; OutputDirectory = $payload }
+    foreach ($name in @('SoftwareCatalogUri', 'ConsoleReleaseManifestUri')) {
+        if ($PSBoundParameters.ContainsKey($name)) { $publish[$name] = $PSBoundParameters[$name] }
+    }
+    & "$PSScriptRoot/Publish-Downloader.ps1" @publish | Out-Host
     $names = @('NPDownloader.exe', 'NPDownloader.exe.config', 'NPDownloader.Worker.exe',
         'NPDownloader.Worker.exe.config', 'NPDownloader.Core.dll')
     $entries = @(Get-ChildItem -LiteralPath $payload -Force)
@@ -71,6 +77,37 @@ try {
             ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $bundleRoot 'console-release.json') -Encoding utf8NoBOM
         $names += @('bundled/NPEduTools.npupdate.zip', 'bundled/tools-release.json',
             'bundled/NPEduConsole.zip', 'bundled/console-release.json')
+        if ($ConsoleInstallerManifest) {
+            $signedItem = Get-Item -LiteralPath $ConsoleInstallerManifest
+            $signatureItem = Get-Item -LiteralPath "$($signedItem.FullName).sig"
+            if ($signedItem.Name -cne 'console-installer.json' -or $signedItem.Length -notin 1..16384 -or
+                $signatureItem.Length -notin 256..1024 -or
+                (($signedItem.Attributes -bor $signatureItem.Attributes) -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Expected a regular, bounded Console manifest and RSA signature.'
+            }
+            $stagedManifest = Join-Path $bundleRoot 'console-installer.json'
+            $stagedSignature = "$stagedManifest.sig"
+            Copy-Item -LiteralPath $signedItem.FullName -Destination $stagedManifest
+            Copy-Item -LiteralPath $signatureItem.FullName -Destination $stagedSignature
+            $bytes = [IO.File]::ReadAllBytes($stagedManifest)
+            $signature = [IO.File]::ReadAllBytes($stagedSignature)
+            $key = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($PublisherCertificate)
+            try {
+                if ($signature.Length * 8 -ne $key.KeySize -or !$key.VerifyData($bytes, $signature,
+                        [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)) {
+                    throw 'Console installer manifest signature is not trusted.'
+                }
+            } finally { $key.Dispose() }
+            $setupFile = "NPEduConsole-$($console.version)-win-x64-setup.exe"
+            $stagedSetup = Join-Path $bundleRoot 'NPEduConsole-setup.exe'
+            Copy-Item -LiteralPath (Join-Path $signedItem.DirectoryName $setupFile) -Destination $stagedSetup
+            $actual = Get-ConsoleInstallerMetadata $stagedSetup $stagedConsole $console.version
+            $signed = [Text.UTF8Encoding]::new($false,$true).GetString($bytes) | ConvertFrom-Json -AsHashtable
+            foreach ($field in $actual.Keys) {
+                if ($actual[$field] -cne $signed[$field]) { throw "Signed Console installer does not match the bundled EXE and ZIP ($field)." }
+            }
+            $names += @('bundled/NPEduConsole-setup.exe', 'bundled/console-installer.json', 'bundled/console-installer.json.sig')
+        }
     }
     $version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $payload 'NPDownloader.exe')).Version.ToString(4)
     if (@($version.Split('.') | Where-Object { [int]$_ -lt 0 -or [int]$_ -gt 65535 }).Count) {
@@ -87,6 +124,7 @@ try {
     $setupName = "NPDownloader-$version-win-x64$variant-setup.exe"
     $defines = @("/DPayloadRoot=$payload", "/DOutputRoot=$buildOutput", "/DSetupVersion=$version")
     if ($combo) { $defines += '/DOfflineCombo=1' }
+    if ($ConsoleInstallerManifest) { $defines += '/DConsoleInstaller=1' }
     & $compiler.FullName '/Qp' @defines (Join-Path $repo 'installer/NPDownloader.iss')
     $setup = Join-Path $buildOutput $setupName
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $setup -PathType Leaf)) {

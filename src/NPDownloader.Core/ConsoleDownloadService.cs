@@ -42,25 +42,32 @@ namespace NPDownloader.Core
         private readonly Func<HttpMessageHandler> _transport;
         private readonly SemaphoreSlim _download = new(1, 1);
 
-        public ConsoleDownloadService(string? manifestUri)
+        public ConsoleDownloadService(string? manifestUri, string? publisherKey = null)
             : this(manifestUri, () => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false },
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bundled")) { }
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bundled"), publisherKey) { }
 
-        internal ConsoleDownloadService(string? manifestUri, Func<HttpMessageHandler> transport, string? bundleRoot = null)
+        internal ConsoleDownloadService(string? manifestUri, Func<HttpMessageHandler> transport, string? bundleRoot = null,
+            string? publisherKey = null)
         {
             _bundleRoot = bundleRoot;
             BuiltInRelease = ReadBuiltIn(bundleRoot);
             _transport = transport;
             _configurationProblem = "尚未配置 NPEduConsole 的可信发布地址。";
-            if (string.IsNullOrEmpty(manifestUri)) return;
-            if (manifestUri!.Length > 2048 || !Uri.TryCreate(manifestUri, UriKind.Absolute, out var address) ||
-                !ReleaseSource.AllowedUrl(address) || address.Query.Length != 0 ||
-                Path.GetFileName(address.AbsolutePath) != ManifestName)
-            { _configurationProblem = "NPEduConsole 发布地址无效，请核对 HTTPS 发行清单配置。"; return; }
-            _manifest = address;
+            if (!string.IsNullOrEmpty(manifestUri))
+            {
+                if (manifestUri!.Length <= 2048 && Uri.TryCreate(manifestUri, UriKind.Absolute, out var address) &&
+                    ReleaseSource.AllowedUrl(address) && address.Query.Length == 0 &&
+                    Path.GetFileName(address.AbsolutePath) == ManifestName)
+                    _manifest = address;
+                else
+                    _configurationProblem = "NPEduConsole 发布地址无效，请核对 HTTPS 发行清单配置。";
+            }
+            if (!string.IsNullOrWhiteSpace(publisherKey))
+                Installer = new ConsoleInstallService(_manifest, bundleRoot, publisherKey, transport);
         }
 
         public ConsoleReleaseInfo? BuiltInRelease { get; }
+        public ConsoleInstallService? Installer { get; }
 
         private static ConsoleReleaseInfo? ReadBuiltIn(string? root)
         {

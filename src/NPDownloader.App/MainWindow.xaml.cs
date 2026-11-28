@@ -42,7 +42,7 @@ namespace NPDownloader.App
             InitializeComponent();
             _poll.Tick += async (_, _) => await ReadAsync();
             Loaded += (_, _) => SoftwareCenter.Initialize(CreateLocalSoftwareService(),
-                new ConsoleDownloadService(Setting("ConsoleReleaseManifestUri")));
+                new ConsoleDownloadService(ReleaseAddresses.ConsoleManifest(Setting("ConsoleReleaseManifestUri")), ReadPublisherKey()));
             Closing += (_, args) =>
             {
                 if (SoftwareCenter.IsChangingInstallation) args.Cancel = true;
@@ -76,11 +76,17 @@ namespace NPDownloader.App
 
         private static LocalSoftwareService CreateLocalSoftwareService()
         {
-            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("NPDownloader.Publisher.xml");
-            using var reader = stream is null ? null : new StreamReader(stream);
+
             string cacheRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "NPDownloader", "SoftwareCenter", "cache");
-            return new LocalSoftwareService(Setting("LocalSoftwareCatalogUri"), reader?.ReadToEnd(), cacheRoot);
+            return new LocalSoftwareService(Setting("LocalSoftwareCatalogUri"), ReadPublisherKey(), cacheRoot);
+        }
+
+        private static string? ReadPublisherKey()
+        {
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("NPDownloader.Publisher.xml");
+            using var reader = stream is null ? null : new StreamReader(stream);
+            return reader?.ReadToEnd();
         }
 
         private static string? Setting(string key)
