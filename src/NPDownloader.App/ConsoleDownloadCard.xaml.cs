@@ -21,7 +21,8 @@ namespace NPDownloader.App
         private ConsoleSetupListing? _installerListing;
         private ConsoleInstallState? _installed;
         private ConsoleSetupRelease? _bundledSetup;
-        private CancellationTokenSource? _readCts;
+        private CancellationTokenSource? _zipReadCts;
+        private CancellationTokenSource? _setupReadCts;
         private CancellationTokenSource? _downloadCts;
         private bool _readingZip;
         private bool _readingSetup;
@@ -129,52 +130,63 @@ namespace NPDownloader.App
 
         private void CancelListingRead()
         {
-            CancelAndDispose(ref _readCts);
+            CancelAndDispose(ref _zipReadCts);
+            CancelAndDispose(ref _setupReadCts);
             if (_readingZip) _listing = null;
             if (_readingSetup) _installerListing = null;
             _readingZip = _readingSetup = false;
         }
 
-        private async Task ReadListingAsync()
+        private Task ReadListingAsync() => Task.WhenAll(
+            ReadZipListingAsync(),
+            ReadListingPartAsync(zip: false, "安装版",
+                (service, ct) => service.Installer?.ReadCloudAsync(ct) ?? Task.FromResult(new ConsoleSetupListing(null, null)),
+                result => _installerListing = result));
+
+        private Task ReadZipListingAsync() => ReadListingPartAsync(zip: true, "便携 ZIP",
+            (service, ct) => service.ReadAsync(ct), result => _listing = result);
+
+        private async Task ReadListingPartAsync<T>(bool zip, string kind,
+            Func<ConsoleDownloadService, CancellationToken, Task<T>> read, Action<T?> publish) where T : class
         {
-            if (_disposed || _service is not { } service || _readCts is not null || _downloading || _uninstalling) return;
+            if (_disposed || _service is not { } service || _downloading || _uninstalling ||
+                (zip ? _zipReadCts : _setupReadCts) is not null) return;
             var cts = new CancellationTokenSource();
             var token = cts.Token;
-            _readCts = cts;
-            _readingZip = _readingSetup = true;
+            if (zip)
+            {
+                _zipReadCts = cts;
+                _readingZip = true;
+            }
+            else
+            {
+                _setupReadCts = cts;
+                _readingSetup = true;
+            }
             Render();
-            try
-            {
-                await Task.WhenAll(
-                    ReadPartAsync(service.ReadAsync, "便携 ZIP", result => { _listing = result; _readingZip = false; }),
-                    ReadPartAsync(
-                        ct => service.Installer?.ReadCloudAsync(ct) ?? Task.FromResult(new ConsoleSetupListing(null, null)),
-                        "安装版", result => { _installerListing = result; _readingSetup = false; }));
-            }
-            finally
-            {
-                if (_readCts == cts)
-                {
-                    _readCts = null;
-                    cts.Dispose();
-                    _readingZip = _readingSetup = false;
-                }
-            }
 
-            async Task ReadPartAsync<T>(Func<CancellationToken, Task<T>> read, string kind, Action<T?> publish) where T : class
-            {
-                T? result = null;
-                string? problem = null;
-                try { result = await read(token); }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-                catch (Exception error) { problem = $"读取 NPEduConsole {kind}清单失败：{SanitizeError(error)}"; }
+            T? result = null;
+            string? problem = null;
+            try { result = await read(service, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception error) { problem = $"读取 NPEduConsole {kind}清单失败：{SanitizeError(error)}"; }
 
-                if (_disposed || _readCts != cts) return;
-                publish(result);
-                if (problem is not null && !_downloading && string.IsNullOrEmpty(FeedbackText.Text))
-                    SetFeedback(problem, isError: true);
-                Render();
+            if (_disposed || (zip ? _zipReadCts : _setupReadCts) != cts) return;
+            cts.Dispose();
+            if (zip)
+            {
+                _zipReadCts = null;
+                _readingZip = false;
             }
+            else
+            {
+                _setupReadCts = null;
+                _readingSetup = false;
+            }
+            publish(result);
+            if (problem is not null && !_downloading && string.IsNullOrEmpty(FeedbackText.Text))
+                SetFeedback(problem, isError: true);
+            Render();
         }
 
         private enum PrimaryAction { None, Inspect, Open, InstallBuiltIn, InstallCloud, Update }
@@ -380,6 +392,13 @@ namespace NPDownloader.App
                 return;
             }
 
+            await DownloadZipAsync(release, dialog.FileName);
+        }
+
+        private async Task DownloadZipAsync(ConsoleReleaseInfo release, string destination)
+        {
+            if (_disposed || _service is not { } service || _readingZip || _checking || _downloading ||
+                _uninstalling || _uninstallTarget is not null || _listing?.Release != release) return;
             var cts = new CancellationTokenSource();
             _downloadCts = cts;
             _downloading = true;
@@ -402,7 +421,7 @@ namespace NPDownloader.App
 
             try
             {
-                var result = await _service.DownloadAsync(release, dialog.FileName, progress, cts.Token);
+                var result = await service.DownloadAsync(release, destination, progress, cts.Token);
                 if (!_disposed)
                 {
                     string saved = string.IsNullOrWhiteSpace(result.SavedPath) ? "" : $"\n保存位置：{result.SavedPath}";
@@ -423,11 +442,7 @@ namespace NPDownloader.App
                 cts.Dispose();
                 _downloading = false;
                 _downloadingVersion = null;
-                if (!_disposed)
-                {
-                    Render();
-                    await ReadListingAsync();
-                }
+                if (!_disposed) await ReadZipListingAsync();
             }
         }
 

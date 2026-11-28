@@ -52,7 +52,7 @@ try {
         fingerprint,packagePath,out],{windowsHide:true,stdio:'inherit'});
     const [code]=await once(child,'close');
     assert.equal(code,0,'Console download fixture failed');
-    assert.equal(traffic.filter(entry=>entry.path===base+manifest.fileName).length,6);
+    assert.equal(traffic.filter(entry=>entry.path===base+manifest.fileName).length,8);
     assert.ok(!traffic.some(entry=>entry.path===base+'should-not-follow' ||
         entry.mode==='withdrawn' && entry.path===base+manifest.fileName));
     console.log('PASS no ZIP request after known withdrawal or destination collision; no redirect followed');

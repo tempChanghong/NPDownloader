@@ -140,6 +140,7 @@ internal static partial class Program
                 var foreign = new Release(Path.Combine(home, "foreign"), New, other, true);
                 VerifyLocalSoftwareAsync(home, key.ToXmlString(false), old, next, foreign).GetAwaiter().GetResult();
                 VerifyOfflineCombinationAsync(home, key.ToXmlString(false), old, next, foreign).GetAwaiter().GetResult();
+                VerifyConsoleDownloadRetryAsync(home).GetAwaiter().GetResult();
                 VerifySchoolAccessPreset(home);
                 Reject(() => verifier.Verify(foreign.Folder).Dispose(), "accepted foreign key");
                 using (var trusted = verifier.Verify(old.Folder))

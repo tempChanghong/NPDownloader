@@ -251,7 +251,8 @@ namespace NPDownloader.Core
             UpdateException { Code: "RELEASE_UNAVAILABLE" } => "发布站当前未提供这份 ZIP。请刷新发行信息。",
             UpdateException { Code: "RELEASE_CHANGED" } => "发行信息已变化。请刷新，核对新版本后再下载。",
             UpdateException { Code: "INVALID_MANIFEST" } => "发行清单无法核实。请检查发布地址后刷新。",
-            UpdateException { Code: "INVALID_PACKAGE" or "DOWNLOAD_FAILED" } => "ZIP 未通过完整性核对。请检查发布件后重试。",
+            UpdateException { Code: "DOWNLOAD_FAILED" } => "ZIP 下载中断。请检查网络后重试。",
+            UpdateException { Code: "INVALID_PACKAGE" } => "ZIP 未通过完整性核对。请检查发布件后重试。",
             UpdateException { Code: "DESTINATION_EXISTS" } => "保存位置已有同名文件，请另选文件名。",
             UpdateException { Code: "INVALID_DESTINATION" or "INVALID_PATH" } => "请为 ZIP 选择有效的本机保存位置。",
             UpdateException { Code: "PUBLISHER_UNAVAILABLE" } or HttpRequestException or OperationCanceledException or WebException =>
