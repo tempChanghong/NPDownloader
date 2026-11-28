@@ -23,7 +23,8 @@ namespace NPDownloader.App
         private ConsoleSetupRelease? _bundledSetup;
         private CancellationTokenSource? _readCts;
         private CancellationTokenSource? _downloadCts;
-        private bool _reading;
+        private bool _readingZip;
+        private bool _readingSetup;
         private bool _downloading;
         private bool _disposed;
         private bool _installing;
@@ -40,13 +41,13 @@ namespace NPDownloader.App
 
         internal event Action? StateChanged;
 
-        internal bool IsBusy => _reading || _downloading || _checking || _uninstalling;
+        internal bool IsBusy => _readingZip || _readingSetup || _downloading || _checking || _uninstalling;
         internal string? CloudProblem
         {
             get
             {
-                var problem = _installerListing?.Problem ?? _listing?.Problem;
-                return _reading || _uninstallTarget is not null || _installed?.Pending == true ||
+                var problem = (_readingSetup ? null : _installerListing?.Problem) ?? (_readingZip ? null : _listing?.Problem);
+                return _uninstallTarget is not null || _installed?.Pending == true ||
                     problem == FeedbackText.Text ? null : problem;
             }
         }
@@ -79,7 +80,7 @@ namespace NPDownloader.App
         internal void DisposeView()
         {
             _disposed = true;
-            CancelAndDispose(ref _readCts);
+            CancelListingRead();
             CancelAndDispose(ref _downloadCts);
         }
 
@@ -126,33 +127,29 @@ namespace NPDownloader.App
             finally { current.Dispose(); }
         }
 
+        private void CancelListingRead()
+        {
+            CancelAndDispose(ref _readCts);
+            if (_readingZip) _listing = null;
+            if (_readingSetup) _installerListing = null;
+            _readingZip = _readingSetup = false;
+        }
+
         private async Task ReadListingAsync()
         {
-            if (_disposed || _service is null || _reading || _downloading || _uninstalling) return;
+            if (_disposed || _service is not { } service || _readCts is not null || _downloading || _uninstalling) return;
             var cts = new CancellationTokenSource();
+            var token = cts.Token;
             _readCts = cts;
-            _reading = true;
+            _readingZip = _readingSetup = true;
             Render();
             try
             {
-                var zip = _service.ReadAsync(cts.Token);
-                var setup = _service.Installer?.ReadCloudAsync(cts.Token) ?? Task.FromResult(new ConsoleSetupListing(null, null));
-                await Task.WhenAll(zip, setup);
-                if (_disposed || _readCts != cts) return;
-                _listing = await zip;
-                _installerListing = await setup;
-            }
-            catch (OperationCanceledException) when (_disposed || cts.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                if (_disposed || _readCts != cts) return;
-                _listing = null;
-                _installerListing = null;
-                if (!_downloading && string.IsNullOrEmpty(FeedbackText.Text))
-                    SetFeedback($"读取 NPEduConsole 下载清单失败：{SanitizeError(ex)}", isError: true);
+                await Task.WhenAll(
+                    ReadPartAsync(service.ReadAsync, "便携 ZIP", result => { _listing = result; _readingZip = false; }),
+                    ReadPartAsync(
+                        ct => service.Installer?.ReadCloudAsync(ct) ?? Task.FromResult(new ConsoleSetupListing(null, null)),
+                        "安装版", result => { _installerListing = result; _readingSetup = false; }));
             }
             finally
             {
@@ -160,9 +157,23 @@ namespace NPDownloader.App
                 {
                     _readCts = null;
                     cts.Dispose();
-                    _reading = false;
-                    if (!_disposed) Render();
+                    _readingZip = _readingSetup = false;
                 }
+            }
+
+            async Task ReadPartAsync<T>(Func<CancellationToken, Task<T>> read, string kind, Action<T?> publish) where T : class
+            {
+                T? result = null;
+                string? problem = null;
+                try { result = await read(token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                catch (Exception error) { problem = $"读取 NPEduConsole {kind}清单失败：{SanitizeError(error)}"; }
+
+                if (_disposed || _readCts != cts) return;
+                publish(result);
+                if (problem is not null && !_downloading && string.IsNullOrEmpty(FeedbackText.Text))
+                    SetFeedback(problem, isError: true);
+                Render();
             }
         }
 
@@ -171,16 +182,17 @@ namespace NPDownloader.App
         private (PrimaryAction Action, ConsoleSetupRelease? Release, string Text) CurrentAction()
         {
             if (_installed?.Pending == true) return (PrimaryAction.Inspect, null, "核对本机");
+            var cloud = _readingSetup ? null : _installerListing?.Release;
             if (_installed?.State == "INSTALLED")
             {
-                if (_installerListing?.Release is { } update && update.FileVersion > _installed.FileVersion)
-                    return (PrimaryAction.Update, update, $"更新到 {update.Version}");
+                if (cloud is not null && cloud.FileVersion > _installed.FileVersion)
+                    return (PrimaryAction.Update, cloud, $"更新到 {cloud.Version}");
                 return (PrimaryAction.Open, null, "打开");
             }
             if (_installed?.State == "NOT_INSTALLED")
             {
                 if (_bundledSetup is { } builtIn) return (PrimaryAction.InstallBuiltIn, builtIn, "安装内置版");
-                if (_installerListing?.Release is { } cloud) return (PrimaryAction.InstallCloud, cloud, "安装云端版");
+                if (cloud is not null) return (PrimaryAction.InstallCloud, cloud, "安装云端版");
             }
             return (PrimaryAction.None, null, "");
         }
@@ -217,11 +229,7 @@ namespace NPDownloader.App
             if (action.Release is not { } target) return;
 
             // An offline install may start while cloud/ZIP inventory is still loading.
-            if (_reading)
-            {
-                CancelAndDispose(ref _readCts);
-                _reading = false;
-            }
+            CancelListingRead();
             var cts = new CancellationTokenSource();
             _downloadCts = cts;
             _downloading = _installing = true;
@@ -347,7 +355,7 @@ namespace NPDownloader.App
 
         private async void DownloadZipClicked(object sender, RoutedEventArgs e)
         {
-            if (_disposed || _service is null || _reading || _checking || _downloading || _uninstalling || _uninstallTarget is not null) return;
+            if (_disposed || _service is null || _readingZip || _checking || _downloading || _uninstalling || _uninstallTarget is not null) return;
             var release = _listing?.Release;
             if (release is null) return;
 
@@ -508,12 +516,11 @@ namespace NPDownloader.App
 
         private void Render()
         {
-            var listing = _listing;
-            var release = listing?.Release;
+            var release = _readingZip ? null : _listing?.Release;
             var builtIn = _service?.BuiltInRelease;
             bool confirming = _uninstallTarget is not null;
             bool pending = _installed?.Pending == true;
-            bool busy = _reading || _checking || _downloading || _uninstalling || confirming;
+            bool busy = _checking || _downloading || _uninstalling || confirming;
 
             ProgressPanel.Visibility = _downloading || _uninstalling ? Visibility.Visible : Visibility.Collapsed;
             CancelDownloadButton.IsEnabled = _downloading && _downloadCts is { IsCancellationRequested: false };
@@ -532,7 +539,7 @@ namespace NPDownloader.App
             {
                 VersionLineText.Text = $"内置 {builtIn.Version} · {FormatSize(builtIn.SizeBytes)}";
             }
-            else if (_reading)
+            else if (_readingZip)
             {
                 VersionLineText.Text = "Windows x64 · 正在读取可用压缩包…";
             }
@@ -540,7 +547,7 @@ namespace NPDownloader.App
             {
                 VersionLineText.Text = "Windows x64 · 暂无可下载压缩包";
             }
-            bool hasPackage = release is not null || builtIn is not null;
+            bool hasPackage = _listing?.Release is not null || builtIn is not null;
             var action = CurrentAction();
             if (_installed is not null)
                 VersionLineText.Text = _installed.State switch
@@ -569,8 +576,7 @@ namespace NPDownloader.App
 
             PrimaryActionButton.Content = _checking && action.Action == PrimaryAction.Inspect ? "正在核对…" : action.Text;
             PrimaryActionButton.Visibility = action.Action == PrimaryAction.None ? Visibility.Collapsed : Visibility.Visible;
-            PrimaryActionButton.IsEnabled = !_downloading && !_checking && !_uninstalling && !confirming && (!_reading ||
-                action.Action is PrimaryAction.Open or PrimaryAction.Inspect or PrimaryAction.InstallBuiltIn);
+            PrimaryActionButton.IsEnabled = !busy;
             bool canShowUninstall = _installed?.State == "INSTALLED" && !pending;
             bool showActions = !confirming && !_uninstalling && !_downloading;
             MoreToggle.Visibility = canShowUninstall ? Visibility.Visible : Visibility.Collapsed;
@@ -579,13 +585,13 @@ namespace NPDownloader.App
             if (!canShowUninstall || !showActions) MoreToggle.IsChecked = false;
             ActionPanel.Visibility = showActions ? Visibility.Visible : Visibility.Collapsed;
             UninstallConfirmationPanel.Visibility = confirming ? Visibility.Visible : Visibility.Collapsed;
-            bool cloudUsable = !_reading && release is not null;
+            bool cloudUsable = release is not null;
             bool hasPortableAction = builtIn is not null || cloudUsable;
             PortableToggle.Style = (Style)FindResource(_featured && action.Action == PrimaryAction.None
                 ? "FeaturedPortableToggle" : "TouchToggle");
             PortableToggle.Visibility = hasPackage ? Visibility.Visible : Visibility.Collapsed;
             PortableToggle.IsEnabled = showActions && !_checking && hasPortableAction;
-            PortableToggle.ToolTip = _reading && !hasPortableAction ? "正在检查可用的便携 ZIP…" : null;
+            PortableToggle.ToolTip = _readingZip && !hasPortableAction ? "正在检查可用的便携 ZIP…" : null;
             if (!PortableToggle.IsEnabled) PortableToggle.IsChecked = false;
 
             DownloadZipButton.Content = builtIn is null ? "下载 ZIP" : "下载云端 ZIP";

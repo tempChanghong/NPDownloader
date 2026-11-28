@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/NPDownloader.App/NPDownloader.App.csproj" />
+    <Reference Include="System.Net.Http" />
   </ItemGroup>
 </Project>

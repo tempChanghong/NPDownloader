@@ -111,13 +111,15 @@ internal static partial class Program
         }
 
         Set(software, "_reading", true);
-        Set(console, "_reading", true);
+        Set(console, "_readingZip", true);
+        Set(console, "_readingSetup", true);
         SetSoftware(null, null);
         SetConsole(false);
         Check(install.IsEnabled && saveZip.IsEnabled && !Visible(primary) && !Visible(cloudZip),
             "local actions stay usable while both cloud checks are stalled");
         Set(software, "_reading", false);
-        Set(console, "_reading", false);
+        Set(console, "_readingZip", false);
+        Set(console, "_readingSetup", false);
         SetSoftware(null, null, "云端目录暂不可用。");
         SetConsole(false, "发布站暂不可用。");
         Check(Visible(shared) && !Visible(toolsNotice) && !Visible(consoleNotice), "one shared cloud notice");

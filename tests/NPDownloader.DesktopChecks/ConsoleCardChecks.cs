@@ -9,6 +9,7 @@ internal static partial class Program
 {
     private static void CheckConsoleCard(string output)
     {
+        CheckIndependentConsoleListings();
         var card = new ConsoleDownloadCard();
         typeof(ConsoleDownloadCard).GetMethod("ApplyProductEmphasis", Private).Invoke(card, new object[] { true });
         var package = New(typeof(ConsoleReleaseInfo), "0.99.0", "NPEduConsole.zip", 52_000_000L, Digest);
@@ -82,7 +83,7 @@ internal static partial class Program
         Check(Visible(feedback), "specific reconciliation errors remain visible");
 
         portable.IsChecked = true;
-        Set(card, "_reading", true);
+        Set(card, "_readingZip", true);
         Call(card, "Render");
         Check(!portable.IsEnabled && portable.IsChecked == false && !Visible(downloadZip),
             "refresh cannot leave an empty cloud-only portable disclosure");
