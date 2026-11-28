@@ -19,7 +19,13 @@ public partial class SelfUpgradeCard : UserControl
     private static readonly SolidColorBrush PreviewBorderBrush = CreateFrozenBrush(0x86, 0xC5, 0x9E);
 
     private bool _isConfirmAction;
+    private bool _canCancelPreview;
+    private string? _cloudLabel;
+    private bool _cloudEnabled;
+    private int? _cloudProgress;
+    private bool _canCancelCloud;
 
+    internal event EventHandler? CloudRequested;
     internal event EventHandler? ImportRequested;
     internal event EventHandler? ConfirmRequested;
     internal event EventHandler? ReviewRequested;
@@ -28,6 +34,14 @@ public partial class SelfUpgradeCard : UserControl
     public SelfUpgradeCard()
     {
         InitializeComponent();
+    }
+
+    internal void RenderCloud(string? label, bool enabled, int? progress, bool canCancelDownload)
+    {
+        _cloudLabel = label;
+        _cloudEnabled = enabled;
+        _cloudProgress = progress;
+        _canCancelCloud = canCancelDownload;
     }
 
     internal void Render(
@@ -54,6 +68,7 @@ public partial class SelfUpgradeCard : UserControl
 
         bool isPreview = normalizedFileName.Length > 0;
         _isConfirmAction = isPreview;
+        _canCancelPreview = canCancel;
 
         CardBorder.Background = isPreview ? PreviewBackgroundBrush : IdleBackgroundBrush;
         CardBorder.BorderBrush = isPreview ? PreviewBorderBrush : IdleBorderBrush;
@@ -76,9 +91,35 @@ public partial class SelfUpgradeCard : UserControl
         ReviewButton.IsEnabled = canReview;
         ReviewButton.Visibility = canReview ? Visibility.Visible : Visibility.Collapsed;
 
-        CancelButton.IsEnabled = canCancel;
-        CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
+        ApplyCloudAndCancelState();
     }
+
+    private void ApplyCloudAndCancelState()
+    {
+        bool showCloud = !_isConfirmAction && _cloudLabel != null;
+        CloudActionButton.Visibility = showCloud ? Visibility.Visible : Visibility.Collapsed;
+        CloudActionButton.IsEnabled = showCloud && _cloudEnabled;
+        if (showCloud)
+        {
+            CloudActionButton.Content = _cloudLabel;
+            AutomationProperties.SetName(CloudActionButton, _cloudLabel);
+        }
+        PrimaryActionButton.SetResourceReference(StyleProperty, showCloud && (_cloudEnabled || !PrimaryActionButton.IsEnabled)
+            ? "TouchAction" : "TouchPrimary");
+        CloudProgressPanel.Visibility = showCloud && _cloudProgress.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (showCloud && _cloudProgress is int percent)
+        {
+            CloudProgressBar.Value = percent;
+            CloudProgressText.Text = $"{percent}%";
+            AutomationProperties.SetItemStatus(CloudProgressBar, CloudProgressText.Text);
+        }
+        bool cancellingTransfer = showCloud && _canCancelCloud;
+        CancelButton.IsEnabled = _canCancelPreview || cancellingTransfer;
+        CancelButton.Visibility = CancelButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(CancelButton, cancellingTransfer ? "取消云端操作" : "取消更新");
+    }
+
+    private void OnCloudActionClick(object sender, RoutedEventArgs e) => CloudRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnPrimaryActionClick(object sender, RoutedEventArgs e)
     {

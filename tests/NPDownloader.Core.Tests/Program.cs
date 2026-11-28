@@ -105,6 +105,10 @@ internal static partial class Program
     {
         try
         {
+            if (args.Length == 4 && args[0] == "--serve-self-upgrade")
+                return ServeSelfUpgrade(args[1], args[2], int.Parse(args[3]));
+            if (args.Length == 2 && args[0] == "--self-upgrade-https")
+                return CheckSelfUpgradeHttps(args[1]).GetAwaiter().GetResult();
             if (args.Length == 5 && args[0] == "--console-download-https")
                 return VerifyConsoleDownloadHttps(args[1], args[2], args[3], args[4]).GetAwaiter().GetResult();
             if (args.Length == 4 && args[0] == "--offline-real-payload")

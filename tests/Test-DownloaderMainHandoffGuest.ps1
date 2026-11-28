@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Root)
+﻿param([Parameter(Mandatory)][string]$Root, [switch]$Cloud)
 $ErrorActionPreference='Stop'
 $Root = [IO.Path]::GetFullPath($Root).TrimEnd('\')
 if ($Root -notmatch '(?i)^C:\\Windows\\Temp\\NPDownloader-SelfUpgrade-Handoff-[a-z0-9-]+$' -or
@@ -82,6 +82,18 @@ function Pick($window,$name) {
   }
   Start-Sleep -Milliseconds 350
 }
+function CloudMode($state) {
+  [IO.File]::WriteAllText((Join-Path $Root 'mode.txt'), $state)
+}
+function CloudClick($window) {
+  InvokeButton (Find $window.root SelfUpgradeCloudActionButton)
+}
+function CloudPreview($window) {
+  CloudClick $window
+  [void](WaitFor {(Find $window.root SelfUpgradeCloudActionButton).Current.Name -eq '下载更新'})
+  CloudClick $window
+  WaitFor {$text=State $window;if($text -like '*云端更新已下载*签名已验证*'){$text}}
+}
 
 $app=$null
 $gate=$null
@@ -102,6 +114,24 @@ try {
   $wrong=WaitFor {$text=State $app;if($text -like '*支持主窗接力*'){ $text }}
   Check 'same signer wrong product is rejected by installed WPF app' (!(Test-Path $pending))
   $report.observed+=@($wrong)
+  if ($Cloud) {
+    CloudMode 'available'
+    $report.observed+=@(CloudPreview $app)
+    CloudMode 'withdrawn'
+    InvokeButton (Find $app.root SelfUpgradePrimaryActionButton)
+    $withdrawal=WaitFor {$text=State $app;if($text -like '*已撤下或变化*'){$text}}
+    $report.observed+=@($withdrawal)
+    Check 'signed withdrawal after download removes the preview without creating an attempt' (
+      !(Test-Path $pending) -and !(Test-Path $machine) -and
+      (Find $app.root SelfUpgradePrimaryActionButton).Current.Name -eq '选择本地升级 EXE' -and
+      @(Get-ChildItem (Split-Path $pending) -Filter 'candidate-*.exe').Count -eq 0)
+    CloudMode 'offline'
+    CloudClick $app
+    $offline=WaitFor {$text=State $app;if($text -like '*暂无法连接*'){$text}} 18
+    $report.observed+=@($offline)
+    Check 'offline cloud check leaves the local native picker enabled' (
+      (Find $app.root SelfUpgradePrimaryActionButton).Current.IsEnabled -and !(Test-Path $pending))
+  }
   Pick $app 'upgrade.exe'
   $valid=WaitFor {$text=State $app;if($text -like '*签名已验证*'){ $text }}
   $report.observed+=@($valid)
@@ -129,8 +159,15 @@ try {
   $blocked=WaitFor {$text=State $app;if($text -like "*$id*" -and $text -like '*拦住*'){$text}}
   $report.observed+=@($blocked)
   Check 'main window reads original blocked receipt' ($blocked -like "*$id*")
-  Pick $app 'upgrade.exe'
-  [void](WaitFor {(State $app) -like '*签名已验证*'})
+  if ($Cloud) {
+    CloudMode 'renewed'
+    $report.observed+=@(CloudPreview $app)
+    Check 'cloud selection reuses the same digest as the existing local attempt' (
+      ([IO.File]::ReadAllText($pending) -split '\|')[0] -eq $id)
+  } else {
+    Pick $app 'upgrade.exe'
+    [void](WaitFor {(State $app) -like '*签名已验证*'})
+  }
   InvokeButton (Find $app.root SelfUpgradePrimaryActionButton)
   [void](WaitFor {(Get-ItemPropertyValue -LiteralPath $row -Name Phase -ErrorAction SilentlyContinue) -eq 'APPLYING'} 22)
   $rowData=Get-ItemProperty -LiteralPath $row
@@ -140,10 +177,18 @@ try {
     $setup.SessionId -eq 0 -and $observedStamp -eq $rowData.SetupStamp -and $setup.ProcessName -like 'upgrade*')
   $setup.Kill();$setup.WaitForExit()
   Check 'interrupted run exited old shell' ($app.process.WaitForExit(8000))
+  if ($Cloud) {
+    CloudMode 'offline'
+    $requestsBefore = @(Get-Content (Join-Path $Root 'requests.txt')).Count
+  }
   $app=Launch
   $reopen=WaitFor {$text=State $app;if($text -like '*原版本完好*' -and $text -like "*$id*"){$text}}
   $report.observed+=@($reopen)
   Check 'interrupted reopen reads same operation number without replay' (@(Get-ChildItem -LiteralPath $machine).Count -eq 1 -and (Get-ItemPropertyValue $reg DisplayVersion) -eq '1.0.0.1')
+  if ($Cloud) {
+    Check 'offline reopen reads receipt without contacting the release server' (
+      @(Get-Content (Join-Path $Root 'requests.txt')).Count -eq $requestsBefore)
+  }
 
   Pick $app 'upgrade.exe'
   [void](WaitFor {(State $app) -like '*签名已验证*'})

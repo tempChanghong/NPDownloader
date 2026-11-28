@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using Microsoft.Win32;
@@ -15,6 +16,7 @@ namespace NPDownloader.App
         {
             internal Guid Id;
             internal string Original = "", Target = "", Digest = "", Path = "", Name = "";
+            internal SelfUpgradeFeed.Release? CloudRelease;
         }
 
         private UpgradeSelection? _selfSelection;
@@ -22,6 +24,11 @@ namespace NPDownloader.App
         private bool _selfBusy, _selfClosing, _selfNeedsReview;
         private string? _selfFeedback;
         private string? _selfVersion;
+        private SelfUpgradeFeed? _selfFeed;
+        private SelfUpgradeFeed.Release? _selfRelease;
+        private CancellationTokenSource? _selfTransfer;
+        private string? _selfCloudActivity;
+        private int? _selfCloudProgress;
         private static string SelfState => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "NPDownloader", "SelfUpgrade");
         private string PendingFile => Path.Combine(SelfState, "pending.txt");
@@ -29,10 +36,15 @@ namespace NPDownloader.App
 
         private void SetupSelfUpgrade()
         {
+            if (!_offlineDebug && ReadPublisherKey() is { } publisher &&
+                ReleaseAddresses.SelfUpgradeManifest(Setting("SelfUpgradeManifestUri")) is { } address)
+                _selfFeed = new SelfUpgradeFeed(address, publisher, SelfState);
             SelfUpdate.ImportRequested += ImportSelfUpgradeClicked;
             SelfUpdate.ConfirmRequested += ConfirmSelfUpgradeClicked;
+            SelfUpdate.CloudRequested += CloudSelfUpgradeClicked;
             SelfUpdate.CancelRequested += (_, _) =>
             {
+                if (_selfTransfer is { } transfer) { transfer.Cancel(); return; }
                 if (_selfBusy) return;
                 DiscardSelfSelection();
                 _selfFeedback = null;
@@ -108,6 +120,15 @@ namespace NPDownloader.App
             string? message = _selfFeedback;
             if (!available && message == null && !_offlineDebug)
                 message = "当前安装尚未配置受信的本地升级入口。可联系管理员核对发行版本。";
+            if (_selfNeedsReview && _selfPending is { } pending)
+            {
+                string number = pending.Id.ToString("N");
+                if (message == null || !message.Contains(number))
+                    message = string.IsNullOrEmpty(message) ? $"操作编号 {number}" : $"{message}\n操作编号 {number}";
+            }
+            bool showCloud = available && _selfFeed != null && _selfSelection == null;
+            SelfUpdate.RenderCloud(showCloud ? _selfCloudActivity ?? (_selfRelease == null ? "检查云端更新" : "下载更新") : null,
+                showCloud && !_selfBusy, _selfCloudProgress, _selfTransfer != null);
             SelfUpdate.Render(version, message, _selfSelection?.Name,
                 available && !_selfBusy && _selfSelection == null, available && !_selfBusy && _selfSelection != null,
                 !_selfBusy && _selfPending != null, !_selfBusy && _selfSelection != null);
@@ -132,10 +153,7 @@ namespace NPDownloader.App
                 CheckFileExists = true
             };
             if (picker.ShowDialog(this) != true) return;
-            var selected = new UpgradeSelection
-            {
-                Id = Guid.NewGuid(), Original = _selfVersion, Name = Path.GetFileName(picker.FileName)
-            };
+            var selected = NewSelfSelection(_selfVersion, Path.GetFileName(picker.FileName));
             _selfBusy = true;
             _selfFeedback = "正在暂存并验证签名…";
             DrawSelfUpgrade();
@@ -143,22 +161,11 @@ namespace NPDownloader.App
             {
                 await Task.Run(() =>
                 {
-                    Directory.CreateDirectory(SelfState);
-                    selected.Path = FileSafety.Member(SelfState, "candidate-" + selected.Id.ToString("N") + ".exe");
+                    PrepareSelfCandidate(selected);
                     SelfUpgrade.CopyPackage(picker.FileName, selected.Path);
-                    selected.Digest = SelfUpgrade.CheckPackage(selected.Path, null, out selected.Target);
-                    if (_selfPending is { } prior && Outcome(prior) != "APPLIED")
-                    {
-                        if (prior.Digest != selected.Digest || prior.Target != selected.Target)
-                            throw new UpdateException("SELF_PENDING_OTHER");
-                        selected.Id = prior.Id;
-                        selected.Original = prior.Original;
-                    }
-                    else if (Version.Parse(selected.Target) <= Version.Parse(selected.Original))
-                        throw new UpdateException("SELF_NOT_NEWER");
+                    ValidateSelfCandidate(selected);
                 });
-                _selfSelection = selected;
-                _selfFeedback = "签名已验证。确认后将退出 Downloader，由 Windows 请求管理员授权。";
+                PresentSelfCandidate(selected);
             }
             catch (Exception error) when (!(error is OutOfMemoryException))
             {
@@ -166,6 +173,102 @@ namespace NPDownloader.App
                 _selfFeedback = SelfError(error);
             }
             finally { _selfBusy = false; DrawSelfUpgrade(); }
+        }
+
+        private static UpgradeSelection NewSelfSelection(string original, string name) =>
+            new() { Id = Guid.NewGuid(), Original = original, Name = name };
+
+        private static void PrepareSelfCandidate(UpgradeSelection selected)
+        {
+            Directory.CreateDirectory(SelfState);
+            selected.Path = FileSafety.Member(SelfState, "candidate-" + selected.Id.ToString("N") + ".exe");
+        }
+
+        private void ValidateSelfCandidate(UpgradeSelection selected)
+        {
+            selected.Digest = SelfUpgrade.CheckPackage(selected.Path, selected.CloudRelease?.Hash, out selected.Target);
+            if (selected.CloudRelease is { } cloud && selected.Target != cloud.Version)
+                throw new UpdateException("SELF_CLOUD_PACKAGE");
+            if (_selfPending is { } prior && Outcome(prior) != "APPLIED")
+            {
+                if (!FileSafety.Names.Equals(prior.Digest, selected.Digest) || prior.Target != selected.Target)
+                    throw new UpdateException("SELF_PENDING_OTHER");
+                selected.Id = prior.Id;
+                selected.Original = prior.Original;
+            }
+            else if (Version.Parse(selected.Target) <= Version.Parse(selected.Original))
+                throw new UpdateException("SELF_NOT_NEWER");
+        }
+
+        private void PresentSelfCandidate(UpgradeSelection selected)
+        {
+            _selfSelection = selected;
+            string source = selected.CloudRelease == null ? "" : "云端更新已下载。";
+            _selfFeedback = source + "签名已验证。确认后将退出 Downloader，由 Windows 请求管理员授权。";
+        }
+
+        private async void CloudSelfUpgradeClicked(object? sender, EventArgs args)
+        {
+            if (_selfBusy || _selfSelection != null || _selfVersion == null || _selfFeed is not { } feed ||
+                !SelfUpgrade.HaveSigners) return;
+            _selfBusy = true;
+            var release = _selfRelease;
+            _selfRelease = null;
+            _selfCloudActivity = release == null ? "正在检查…" : "正在下载…";
+            _selfFeedback = null;
+            using var transfer = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            _selfTransfer = transfer;
+            DrawSelfUpgrade();
+            UpgradeSelection? selected = null;
+            try
+            {
+                if (release == null)
+                {
+                    var latest = await feed.ReadAsync(transfer.Token);
+                    transfer.Token.ThrowIfCancellationRequested();
+                    if (latest == null || Version.Parse(latest.Version) <= Version.Parse(_selfVersion))
+                        _selfFeedback = "暂无可用的云端更新。仍可选择本地升级 EXE。";
+                    else if (_selfPending is { } prior && Outcome(prior) != "APPLIED" &&
+                        (prior.Target != latest.Version || !FileSafety.Names.Equals(prior.Digest, latest.Hash)))
+                        throw new UpdateException("SELF_PENDING_OTHER");
+                    else
+                    {
+                        _selfRelease = latest;
+                        _selfFeedback = $"云端可用版本 {latest.Version}。";
+                    }
+                    return;
+                }
+
+                selected = NewSelfSelection(_selfVersion, release.FileName);
+                selected.CloudRelease = release;
+                PrepareSelfCandidate(selected);
+                _selfCloudProgress = 0;
+                DrawSelfUpgrade();
+                var progress = new Progress<int>(percent =>
+                {
+                    if (_selfTransfer != transfer || transfer.IsCancellationRequested) return;
+                    _selfCloudProgress = percent;
+                    DrawSelfUpgrade();
+                });
+                await feed.DownloadAsync(release, selected.Path, progress, transfer.Token);
+                await Task.Run(() => ValidateSelfCandidate(selected), transfer.Token);
+                transfer.Token.ThrowIfCancellationRequested();
+                PresentSelfCandidate(selected);
+            }
+            catch (Exception error) when (!(error is OutOfMemoryException))
+            {
+                if (selected != null) RemoveSelfCandidate(selected);
+                _selfFeedback = transfer.IsCancellationRequested
+                    ? "已取消云端操作。可重新检查更新或选择本地升级 EXE。" : CloudSelfError(error);
+            }
+            finally
+            {
+                _selfTransfer = null;
+                _selfCloudActivity = null;
+                _selfCloudProgress = null;
+                _selfBusy = false;
+                DrawSelfUpgrade();
+            }
         }
 
         private async void ConfirmSelfUpgradeClicked(object? sender, EventArgs args)
@@ -183,10 +286,26 @@ namespace NPDownloader.App
             var previous = _selfPending;
             try
             {
+                if (selected.CloudRelease is { } cloud)
+                {
+                    _selfFeedback = "正在重新核对云端发行状态…";
+                    DrawSelfUpgrade();
+                    try { await _selfFeed!.RequireCurrentAsync(cloud, _lifetime.Token); }
+                    catch (Exception error) when (!(error is OutOfMemoryException))
+                    {
+                        DiscardSelfSelection();
+                        _selfFeedback = CloudSelfError(error);
+                        return;
+                    }
+                    _selfFeedback = "正在等待 Windows 授权和升级器接手…";
+                    DrawSelfUpgrade();
+                }
+                if (OtherMaintenanceRunning) throw new UpdateException("SELF_BUSY");
                 string worker = Path.Combine(SelfUpgrade.Home, SelfUpgrade.Worker);
                 if (ReadSelfVersion() != _selfVersion || !WindowsInstallAccess.IsProtectedFile(worker))
                     throw new UpdateException("SELF_BASELINE_CHANGED");
                 await Task.Run(() => SelfUpgrade.CheckPackage(selected.Path, selected.Digest, out _));
+                if (OtherMaintenanceRunning) throw new UpdateException("SELF_BUSY");
                 using var app = Process.GetCurrentProcess();
                 if (!FileSafety.SamePath(app.MainModule?.FileName, Path.Combine(SelfUpgrade.Home, SelfUpgrade.Exe)))
                     throw new UpdateException("SELF_BASELINE_CHANGED");
@@ -248,6 +367,18 @@ namespace NPDownloader.App
             "SELF_BASELINE_CHANGED" => "原安装状态已变化，请重开后再核对。",
             "SELF_BUSY" => "本机有维护任务，Downloader 将保留打开。",
             _ => "无法确认升级器接手。请核对原操作后再处理。"
+        };
+
+        private static string CloudSelfError(Exception error) => (error as UpdateException)?.Code switch
+        {
+            "SELF_CLOUD_CHANGED" => "云端发行已撤下或变化。请重新检查，或选择本地升级 EXE。",
+            "SELF_CLOUD_SIGNATURE" or "SELF_CLOUD_MANIFEST" or "SELF_CLOUD_REPLAY" or "SELF_CLOUD_EXPIRED" =>
+                "无法信任当前云端清单。可选择本地升级 EXE。",
+            "SELF_CLOUD_PACKAGE" or "INVALID_PACKAGE" or "SELF_PACKAGE_CHANGED" or
+                "SELF_SIGNATURE_INVALID" or "SELF_PUBLISHER_INVALID" or "SELF_PRODUCT_INVALID" =>
+                "云端升级包校验失败。可选择本地升级 EXE。",
+            "SELF_PENDING_OTHER" or "SELF_NOT_NEWER" => SelfError(error),
+            _ => "暂无法连接或完成云端下载。可重试检查，或选择本地升级 EXE。"
         };
 
         private void DiscardSelfSelection()

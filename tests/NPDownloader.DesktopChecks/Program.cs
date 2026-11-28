@@ -76,9 +76,12 @@ internal static partial class Program
         var border = Part<Border>(card, "CardBorder");
         var refresh = Part<Button>(window, "RefreshButton");
         var detail = Part<TextBlock>(card, "DetailText");
+        var cloud = Part<Button>(card, "CloudActionButton");
+        var progress = Part<ProgressBar>(card, "CloudProgressBar");
 
         foreach (var size in new[] { new Size(700, 500), new Size(1024, 640) })
         {
+            card.RenderCloud(null, false, null, false);
             card.Render("1.0.0.1", null, null,
                 canImport: true, canConfirm: false, canReview: false, canCancel: false);
             Layout(root, size);
@@ -106,6 +109,25 @@ internal static partial class Program
                 icon.Children.Count == 1 && icon.Children[0] is System.Windows.Shapes.Path { Data: not null } &&
                 AutomationProperties.GetName(refresh) == "刷新状态" && (string)refresh.ToolTip == "刷新状态",
                 $"maintenance refresh keeps a named 44 DIP icon at {size}");
+
+            card.RenderCloud("检查云端更新", true, null, false);
+            card.Render("1.0.0.1", "暂无法连接云端。可选择本地升级 EXE。\n操作编号 " + operation, null,
+                canImport: true, canConfirm: false, canReview: true, canCancel: false);
+            Layout(root, size);
+            Check(WithinViewport(primary, root, size) && WithinViewport(review, root, size) &&
+                WithinViewport(cloud, root, size) && AtRight(cloud) && cloud.ActualHeight >= 44 &&
+                primary.IsEnabled && review.IsEnabled && AutomationProperties.GetName(cloud) == "检查云端更新",
+                $"cloud, local fallback and original receipt remain accessible at {size}");
+            Shot(root, size, 144, output, "self-upgrade-cloud-offline");
+
+            card.RenderCloud("正在下载…", false, 42, true);
+            card.Render("1.0.0.1", null, null,
+                canImport: false, canConfirm: false, canReview: false, canCancel: false);
+            Layout(root, size);
+            Check(WithinViewport(cancel, root, size) && AtRight(cancel) && cancel.IsEnabled &&
+                progress.Value == 42 && WithinViewport(progress, root, size, 6) && progress.ActualWidth >= 100,
+                $"cloud download can be cancelled and shows progress at {size}");
+            Shot(root, size, 144, output, "self-upgrade-cloud-transfer");
         }
 
         bool AtRight(Button action) =>
@@ -418,9 +440,9 @@ internal static partial class Program
         root.UpdateLayout();
     }
 
-    private static bool WithinViewport(FrameworkElement element, FrameworkElement root, Size size)
+    private static bool WithinViewport(FrameworkElement element, FrameworkElement root, Size size, double minHeight = 44)
     {
-        if (!Visible(element) || element.ActualHeight < 44) return false;
+        if (!Visible(element) || element.ActualHeight < minHeight) return false;
         var point = element.TranslatePoint(new Point(), root);
         return point.X >= 0 && point.Y >= 0 && point.X + element.ActualWidth <= size.Width + 1 &&
             point.Y + element.ActualHeight <= size.Height + 1;

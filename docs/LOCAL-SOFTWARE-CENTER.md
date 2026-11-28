@@ -17,6 +17,18 @@ Console 目录须以 `console-release.json` 命名。清单与其声明的 Windo
 
 需要独立试点或校方镜像时，可向 `New-DownloaderSetup.ps1` 或 `Publish-Downloader.ps1` 分别传入 `-SoftwareCatalogUri` 和 `-ConsoleReleaseManifestUri` 覆盖地址。给任一参数传空字符串，会在生成的配置中写入 `disabled` 以关闭该来源。安装升级时保留本机原配置。新版读取旧配置的空值时会采用默认 R2 地址，自定义地址和 `disabled` 按原值生效。离线组合仍可内置两款软件，云端目录在网络可用时提供后续更新。
 
+### NPDownloader 自身更新
+
+从「学校维护 → NPDownloader 更新」检查云端版本或选择本地签名升级 EXE。云端下载会核对发行签名、字节数、SHA-256 和 Windows 安装器签名，下载完还需要在主窗确认。确认时会重新读取发行状态。撤包、清单过期或网络不可用时，可回到本地入口。「核对原操作」按本机记录读取原编号，断网也能继续核对。同一未决操作可明确选择原包继续。
+
+发行人员先用 `New-DownloaderUpgrade.ps1` 构建最终签名 EXE，再用与现有客户端内置公钥配对的发行证书生成单文件清单。
+
+```powershell
+./scripts/New-DownloaderUpgradeManifest.ps1 -UpgradeExe $upgradeExe -CodeSigningCertificate $codeSigningCertificate -Revision 1 -PublisherCertificate $publisherCertificate -OutputFile ./latest.json
+```
+
+把 EXE 上传到 `npdownloader/stable/releases/<四段版本>/<EXE 文件名>`，通过公开域名读回核对 SHA-256，最后发布 [npdownloader/stable/latest.json](https://storage.newfires.top/npdownloader/stable/latest.json)。为 `latest.json` 配置绕过边缘缓存及 `Cache-Control: no-store`。相同版本的 EXE 对象保持字节不变。清单默认有效 14 天，可用 `-ValidDays` 调整为 1 到 31 天。续期、更换版本和撤包都使用比历史值更大的 `-Revision`。撤包时用 `-Withdrawn` 替代 EXE 与代码签名证书参数，先发布撤包清单，再处理旧对象。发布私钥留在发行端，客户端只访问公开 HTTPS。学校离线分发仍可直接使用签名 EXE。
+
 ## 现场操作
 
 - 「仅下载安装包」验签后另存原安装器，保留 Windows 的 Internet 来源标记。相同路径的既有文件会保留。下载完成时，界面仍显示原有安装状态。
@@ -30,6 +42,8 @@ Console 目录须以 `console-release.json` 命名。清单与其声明的 Windo
 `NPDownloader.Core.Tests` 覆盖签名、下载、损坏缓存重试、版本与落盘核对、取消和离线卸载。用例使用不执行的安装载荷与专用临时目录。真实首装、手动更新和卸载须在获准的隔离 Windows 环境走正常界面，并保留 Windows 安全检查。
 
 `tests/Test-ConsoleDownloadHttps.ps1 -ReleaseDirectory <含清单与 ZIP 的发行目录> -OutputDirectory <新证据目录>` 使用回环 HTTPS 验证实际发行 ZIP、校验失败、取消和撤包。证书只在测试进程中按摘要校验，测试不会修改 Windows 信任存储。
+
+`NPDownloader.Core.Tests.exe --self-upgrade-https localhost` 使用回环 HTTPS 核对 Downloader 自身更新的签名清单、截断和篡改下载、撤包及重放。用 `Test-DownloaderCloudUpgradeGuest.ps1` 在无已有 Downloader 状态的 Win10 来宾核对真实主窗和安装交接。联验使用专属测试证书及本机回环地址，结束后回收测试信任和安装。
 
 ## 离线组合安装包
 
