@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -18,7 +19,10 @@ namespace NPDownloader.Core
         internal async Task<LocalRelease?> LatestAsync(CancellationToken token)
         {
             using var client = new HttpClient(transport()) { Timeout = Timeout.InfiniteTimeSpan };
-            using var response = await client.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, address);
+            request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone) return null;
             if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaxBytes)
                 throw new UpdateException("CATALOG_UNAVAILABLE");
             using var body = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);

@@ -15,6 +15,8 @@ namespace NPDownloader.Core
         internal ReleaseSource Source { get; }
         public string Version => Source.Version;
         public long SizeBytes => Source.Bytes;
+        public bool MatchesPackage(LocalRelease other) => Source.Version == other.Source.Version &&
+            Source.Hash == other.Source.Hash && Source.Bytes == other.Source.Bytes;
     }
 
     public sealed class LocalSoftwareSnapshot
@@ -103,11 +105,9 @@ namespace NPDownloader.Core
             var local = await Task.Run(_platform.Inspect, token).ConfigureAwait(false);
             if (_catalog is null) return new(local, null, false, _configurationProblem);
             localReady?.Report(new(local, null, false, null));
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(6));
             try
             {
-                var latest = await _catalog.LatestAsync(deadline.Token).ConfigureAwait(false);
+                var latest = await ReadLatestAsync(token).ConfigureAwait(false);
                 if (latest is null) return new(local, null, false, "软件目录暂无可下载版本。");
                 bool ready = await Task.Run(() => IsCached(latest), token).ConfigureAwait(false);
                 return new(local, latest, ready, null);
@@ -203,15 +203,34 @@ namespace NPDownloader.Core
             return state.Installation;
         }
 
-        private Task<string> PrepareAsync(LocalRelease release, IProgress<int> progress, CancellationToken token)
+        private async Task<LocalRelease?> ReadLatestAsync(CancellationToken token)
+        {
+            if (_catalog is null) throw new UpdateException("CATALOG_UNAVAILABLE");
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(6));
+            var latest = await _catalog.LatestAsync(deadline.Token).ConfigureAwait(false);
+            deadline.Token.ThrowIfCancellationRequested();
+            return latest;
+        }
+
+        private async Task<string> PrepareAsync(LocalRelease release, IProgress<int> progress, CancellationToken token)
         {
             if (_cache is null) throw new UpdateException("UNTRUSTED_PACKAGE");
-            return Task.Run(async () =>
+            LocalRelease? current;
+            try { current = await ReadLatestAsync(token).ConfigureAwait(false); }
+            catch (Exception error) when (IsServiceError(error))
+            {
+                token.ThrowIfCancellationRequested();
+                throw new UpdateException("CATALOG_UNAVAILABLE");
+            }
+            if (current is null || !release.MatchesPackage(current))
+                throw new UpdateException("RELEASE_CHANGED");
+            return await Task.Run(async () =>
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 deadline.CancelAfter(TimeSpan.FromMinutes(15));
-                return await _cache.PrepareAsync(release.Source, deadline.Token, progress, replaceInvalidCache: true).ConfigureAwait(false);
-            }, token);
+                return await _cache.PrepareAsync(current.Source, deadline.Token, progress, replaceInvalidCache: true).ConfigureAwait(false);
+            }, token).ConfigureAwait(false);
         }
 
         private VerifiedRelease Verify(string version, string folder)
@@ -275,6 +294,8 @@ namespace NPDownloader.Core
                 "无法确认操作已完成。请核对本机版本和 Windows 安装登记。",
             UpdateException { Code: "DESTINATION_EXISTS" } => "目标位置已有文件或不是 EXE 路径。请另选文件名。",
             UpdateException { Code: "UNSAFE_LOCATION" or "INVALID_PATH" } => "无法核实本机文件位置，本次操作已停止。",
+            UpdateException { Code: "RELEASE_CHANGED" } => "云端发行信息已变化，请刷新并确认当前版本后再试。",
+            UpdateException { Code: "CATALOG_UNAVAILABLE" } => "暂时无法核对云端发行信息，请检查网络后重试。",
             UpdateException { Code: "DOWNLOAD_FAILED" } or HttpRequestException or OperationCanceledException or System.Net.WebException =>
                 "下载未完成。请检查网络后重试。",
             _ => "操作未完成。请核对本机权限、文件和安装程序提示。"
