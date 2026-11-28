@@ -15,6 +15,7 @@
         <ResourceDictionary Source="/NPDownloader;component/ControlStyles.xaml" />
       </ResourceDictionary.MergedDictionaries>
       <SolidColorBrush x:Key="Muted">#52655A</SolidColorBrush>
+      <PathGeometry x:Key="RefreshGlyph" Figures="M 15.37,13.1 A 6.2,6.2 0 1 1 14.38,5.62 M 14.38,2.8 V 5.62 H 11.56" />
       <Style x:Key="CaptionButton" TargetType="Button">
         <Setter Property="Width" Value="44" />
         <Setter Property="Height" Value="44" />
@@ -187,7 +188,7 @@
               <Canvas Width="20" Height="20" IsHitTestVisible="False">
                 <Path Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                       StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                      Data="M 15.37,13.1 A 6.2,6.2 0 1 1 14.38,5.62 M 14.38,2.8 V 5.62 H 11.56" />
+                      Data="{StaticResource RefreshGlyph}" />
               </Canvas>
             </Button>
           </WrapPanel>
@@ -246,8 +247,16 @@
                   </WrapPanel>
                   <TextBlock x:Name="LastCheck" Margin="0,4,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
                 </StackPanel>
-                <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource QuietAction}" Content="刷新状态"
-                        VerticalAlignment="Center" Click="RefreshClicked" />
+                <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource QuietAction}"
+                        Width="44" Height="44" Padding="0" VerticalAlignment="Center" Click="RefreshClicked"
+                        ToolTip="刷新状态" ToolTipService.ShowOnDisabled="True"
+                        AutomationProperties.Name="刷新状态" AutomationProperties.AutomationId="RefreshButton">
+                  <Canvas Width="20" Height="20" IsHitTestVisible="False">
+                    <Path Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Data="{StaticResource RefreshGlyph}" />
+                  </Canvas>
+                </Button>
               </Grid>
 
               <local:SelfUpgradeCard x:Name="SelfUpdate" Margin="0,0,0,14" />

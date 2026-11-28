@@ -72,15 +72,25 @@ internal static partial class Program
         var card = Part<SelfUpgradeCard>(window, "SelfUpdate");
         var primary = Part<Button>(card, "PrimaryActionButton");
         var review = Part<Button>(card, "ReviewButton");
+        var cancel = Part<Button>(card, "CancelButton");
+        var border = Part<Border>(card, "CardBorder");
+        var refresh = Part<Button>(window, "RefreshButton");
         var detail = Part<TextBlock>(card, "DetailText");
 
         foreach (var size in new[] { new Size(700, 500), new Size(1024, 640) })
         {
+            card.Render("1.0.0.1", null, null,
+                canImport: true, canConfirm: false, canReview: false, canCancel: false);
+            Layout(root, size);
+            Check(WithinViewport(primary, root, size) && AtRight(primary),
+                $"single self-upgrade action aligns to the right at {size}");
+
             card.Render("1.0.0.1 → 1.0.0.2", "签名已验证。授权后由升级器接手。",
                 "超长的离线文件名称-NPDownloader-1.0.0.2-win-x64-upgrade.exe",
                 canImport: false, canConfirm: true, canReview: false, canCancel: true);
             Layout(root, size);
-            Check(WithinViewport(primary, root, size) && (string)primary.Content == "更新并退出",
+            Check(WithinViewport(primary, root, size) && WithinViewport(cancel, root, size) &&
+                AtRight(cancel) && (string)primary.Content == "更新并退出",
                 $"self-upgrade confirmation accessible at {size}");
             Shot(root, size, 144, output, "self-upgrade-confirm");
 
@@ -88,10 +98,19 @@ internal static partial class Program
             card.Render("1.0.0.1", "结果待核对。请先等待原升级器完成。\n操作编号 " + operation, null,
                 canImport: true, canConfirm: false, canReview: true, canCancel: false);
             Layout(root, size);
-            Check(WithinViewport(review, root, size) && detail.Text.Contains(operation)
+            Check(WithinViewport(review, root, size) && AtRight(review) && detail.Text.Contains(operation)
                 && detail.ActualHeight > 18, $"original review stays visible at {size}");
             Shot(root, size, 144, output, "self-upgrade-review");
+            Check(WithinViewport(refresh, root, size) && refresh.ActualWidth == 44 && refresh.ActualHeight == 44 &&
+                refresh.Focusable && refresh.Content is Canvas { Width: 20, Height: 20, IsHitTestVisible: false } icon &&
+                icon.Children.Count == 1 && icon.Children[0] is System.Windows.Shapes.Path { Data: not null } &&
+                AutomationProperties.GetName(refresh) == "刷新状态" && (string)refresh.ToolTip == "刷新状态",
+                $"maintenance refresh keeps a named 44 DIP icon at {size}");
         }
+
+        bool AtRight(Button action) =>
+            Math.Abs(action.TranslatePoint(new Point(action.ActualWidth, 0), border).X -
+                (border.ActualWidth - border.Padding.Right - border.BorderThickness.Right)) <= 1.5;
     }
     private static void CheckLayout(string output)
     {

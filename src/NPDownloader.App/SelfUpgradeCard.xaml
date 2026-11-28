@@ -16,74 +16,54 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-            <WrapPanel Grid.Row="0"
-                       Orientation="Horizontal"
-                       VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal"
-                            VerticalAlignment="Center"
-                            Margin="0,2,12,2">
-                    <Border Width="4"
-                            Height="16"
-                            CornerRadius="2"
-                            Background="#15803D"
-                            VerticalAlignment="Center"
-                            Margin="0,0,8,0" />
+            <WrapPanel VerticalAlignment="Center" Margin="0,2,12,2">
+                <Border Width="4"
+                        Height="16"
+                        CornerRadius="2"
+                        Background="#15803D"
+                        VerticalAlignment="Center"
+                        Margin="0,0,8,0" />
 
-                    <TextBlock x:Name="TitleText"
-                               Text="NPDownloader 更新"
-                               FontSize="14"
-                               FontWeight="SemiBold"
-                               Foreground="#143322"
-                               VerticalAlignment="Center"
-                               AutomationProperties.AutomationId="SelfUpgradeTitleText" />
+                <TextBlock x:Name="TitleText"
+                           Text="NPDownloader 更新"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           Foreground="#143322"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="SelfUpgradeTitleText" />
 
-                    <Border x:Name="VersionBadge"
-                            Background="#E6F4EA"
-                            BorderBrush="#B9DFC5"
-                            BorderThickness="1"
-                            CornerRadius="6"
-                            Padding="8,2"
-                            Margin="8,0,0,0"
-                            VerticalAlignment="Center"
-                            Visibility="Collapsed">
-                        <TextBlock x:Name="VersionText"
-                                   FontSize="12.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="#166534"
-                                   VerticalAlignment="Center"
-                                   AutomationProperties.AutomationId="SelfUpgradeVersionText"
-                                   AutomationProperties.Name="当前版本或更新版本" />
-                    </Border>
-                </StackPanel>
-
-                <Border x:Name="FileNameContainer"
-                        Background="#EFF6F1"
-                        BorderBrush="#D8E8DD"
+                <Border x:Name="VersionBadge"
+                        Background="#E6F4EA"
+                        BorderBrush="#B9DFC5"
                         BorderThickness="1"
                         CornerRadius="6"
-                        Padding="8,3"
-                        Margin="0,2,12,2"
+                        Padding="8,2"
+                        Margin="8,0,0,0"
                         VerticalAlignment="Center"
                         Visibility="Collapsed">
-                    <TextBlock x:Name="FileNameText"
-                               MaxWidth="260"
+                    <TextBlock x:Name="VersionText"
                                FontSize="12.5"
-                               Foreground="{DynamicResource Muted}"
-                               TextTrimming="CharacterEllipsis"
-                               TextWrapping="NoWrap"
+                               FontWeight="SemiBold"
+                               Foreground="#166534"
                                VerticalAlignment="Center"
-                               ToolTipService.InitialShowDelay="200"
-                               AutomationProperties.AutomationId="SelfUpgradeFileNameText"
-                               AutomationProperties.Name="更新包文件名" />
+                               AutomationProperties.AutomationId="SelfUpgradeVersionText"
+                               AutomationProperties.Name="当前版本或更新版本" />
                 </Border>
+            </WrapPanel>
 
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right"
+                        VerticalAlignment="Center">
                 <Button x:Name="PrimaryActionButton"
                         Content="选择本地升级 EXE"
                         Style="{DynamicResource TouchPrimary}"
                         MinHeight="44"
                         MinWidth="108"
-                        Margin="0,2,8,2"
+                        Margin="0,2,0,2"
                         VerticalAlignment="Center"
                         Click="OnPrimaryActionClick"
                         AutomationProperties.AutomationId="SelfUpgradePrimaryActionButton"
@@ -94,7 +74,7 @@
                         Style="{DynamicResource TouchAction}"
                         MinHeight="44"
                         MinWidth="100"
-                        Margin="0,2,8,2"
+                        Margin="8,2,0,2"
                         VerticalAlignment="Center"
                         Visibility="Collapsed"
                         Click="OnReviewClick"
@@ -106,24 +86,47 @@
                         Style="{DynamicResource QuietAction}"
                         MinHeight="44"
                         MinWidth="72"
-                        Margin="0,2,0,2"
+                        Margin="8,2,0,2"
                         VerticalAlignment="Center"
                         Visibility="Collapsed"
                         Click="OnCancelClick"
                         AutomationProperties.AutomationId="SelfUpgradeCancelButton"
                         AutomationProperties.Name="取消更新" />
-            </WrapPanel>
+            </StackPanel>
 
-            <TextBlock x:Name="DetailText"
-                       Grid.Row="1"
-                       Margin="0,6,0,0"
-                       FontSize="12.5"
-                       LineHeight="18"
-                       Foreground="{DynamicResource Muted}"
-                       TextWrapping="Wrap"
-                       Visibility="Collapsed"
-                       AutomationProperties.AutomationId="SelfUpgradeDetailText"
-                       AutomationProperties.LiveSetting="Polite" />
+            <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+                <Border x:Name="FileNameContainer"
+                        Background="#EFF6F1"
+                        BorderBrush="#D8E8DD"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="8,3"
+                        Margin="0,4,0,0"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                    <TextBlock x:Name="FileNameText"
+                               MaxWidth="360"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource Muted}"
+                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="NoWrap"
+                               VerticalAlignment="Center"
+                               ToolTipService.InitialShowDelay="200"
+                               AutomationProperties.AutomationId="SelfUpgradeFileNameText"
+                               AutomationProperties.Name="更新包文件名" />
+                </Border>
+
+                <TextBlock x:Name="DetailText"
+                           Margin="0,6,0,0"
+                           FontSize="12.5"
+                           LineHeight="18"
+                           Foreground="{DynamicResource Muted}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           AutomationProperties.AutomationId="SelfUpgradeDetailText"
+                           AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
         </Grid>
     </Border>
 </UserControl>
