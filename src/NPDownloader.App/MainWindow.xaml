@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:NPDownloader.App"
         Title="NPDownloader" Width="1024" Height="640" MinWidth="680" MinHeight="440"
+        Icon="/NPDownloader;component/Assets/npdownloader.ico"
         WindowStartupLocation="CenterScreen" Background="#F4F7F5" Foreground="#1F2D27"
         FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14" UseLayoutRounding="True">
   <WindowChrome.WindowChrome>
@@ -101,12 +102,8 @@
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
           <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-            <Border Width="26" Height="26" CornerRadius="7" Background="#1B624E">
-              <Viewbox Width="17" Height="17"><Canvas Width="20" Height="20">
-                <Path Data="M10,3 V13 M6,9 L10,13 14,9 M3,13 V17 H17 V13"
-                      Stroke="White" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
-              </Canvas></Viewbox>
-            </Border>
+            <Image Width="26" Height="26" Source="/NPDownloader;component/Assets/npdownloader.png"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
             <TextBlock Text="NPDownloader" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="15"
                        Margin="9,0,0,0" VerticalAlignment="Center" />
           </StackPanel>

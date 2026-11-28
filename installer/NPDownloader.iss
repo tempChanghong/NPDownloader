@@ -65,6 +65,7 @@ CloseApplications=no
 RestartApplications=no
 UninstallDisplayName=NPDownloader
 UninstallDisplayIcon={app}\NPDownloader.exe
+SetupIconFile=..\src\NPDownloader.App\Assets\npdownloader.ico
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes

@@ -4,6 +4,7 @@
     <TargetFramework>net48</TargetFramework>
     <UseWPF>true</UseWPF>
     <AssemblyName>NPDownloader</AssemblyName>
+    <ApplicationIcon>Assets/npdownloader.ico</ApplicationIcon>
     <RootNamespace>NPDownloader.App</RootNamespace>
     <Prefer32Bit>false</Prefer32Bit>
     <LangVersion>latest</LangVersion>
@@ -11,6 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets/npedutools.png;Assets/npeduconsole.png" />
+    <Resource Include="Assets/npdownloader.ico;Assets/npdownloader.png" />
     <InternalsVisibleTo Include="NPDownloader.DesktopChecks" />
     <InternalsVisibleTo Include="NPDownloader.ConsoleGuestChecks" />
     <ProjectReference Include="../NPDownloader.Core/NPDownloader.Core.csproj" />
