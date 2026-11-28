@@ -122,5 +122,91 @@ internal static partial class Program
             "withdrawal during a one-click download did not prevent native handoff");
         Check(catalogRequestsNoCache, "catalog reads did not request revalidation");
         Console.WriteLine("PASS Tools retry rechecks the cloud catalog before downloading, exporting or installing");
+        await VerifyToolsMirrorRetryAsync(home, key, original, replacement);
+    }
+
+    private static async Task VerifyToolsMirrorRetryAsync(string home, string key, Release original, Release replacement)
+    {
+        const string origin = "https://tools-mirror.example.invalid/";
+        const string catalog = origin + "software.json";
+        const string advertisedAsset = "latest.npupdate.zip";
+        const string oldMirror = "cache/previous.npupdate.zip";
+        const string liveMirror = "cache/current.npupdate.zip";
+        var previous = Bundle(original);
+        var current = Bundle(replacement);
+        var cache = Directory.CreateDirectory(Path.Combine(home, "tools-mirror-cache")).FullName;
+        var destination = Path.Combine(home, "mirror-retry.exe");
+        var platform = new LocalPlatform(Path.Combine(home, "tools-mirror-install"), original, replacement);
+        bool published = false;
+        bool honorsRevalidation = false;
+        bool unexpectedNotModified = false;
+        var recentRequests = new List<string>();
+        var service = new LocalSoftwareService(catalog, key, cache, platform, () => new FixtureTransport((request, _) =>
+        {
+            string path = request.RequestUri.AbsolutePath.TrimStart('/');
+            if (request.RequestUri.AbsoluteUri == catalog)
+            {
+                byte[] selected = published ? current : previous;
+                string version = published ? replacement.Version : original.Version;
+                string json = new JavaScriptSerializer().Serialize(new
+                {
+                    releases = new[] { new { version, url = origin + advertisedAsset, sha256 = Hash(selected), sizeBytes = selected.Length } }
+                });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+            }
+
+            recentRequests.Add(path);
+            bool revalidated = published && honorsRevalidation &&
+                request.Headers.CacheControl is { NoCache: true, NoStore: true };
+            if (path == advertisedAsset)
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri(origin + (revalidated ? liveMirror : oldMirror));
+                return Task.FromResult(redirect);
+            }
+            Check(path == oldMirror || path == liveMirror, "mirror request escaped the fixture");
+            if (path == liveMirror && unexpectedNotModified)
+            {
+                var missingBody = new HttpResponseMessage(HttpStatusCode.NotModified);
+                missingBody.Headers.Location = new Uri(origin + oldMirror);
+                return Task.FromResult(missingBody);
+            }
+            byte[] package = path == liveMirror && revalidated ? current : previous;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(package) });
+        }));
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = deadline.Token;
+        var initial = (await service.ReadAsync(token)).Latest;
+        using (var cancel = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            var canceled = await service.DownloadAsync(initial, destination, new Feedback(_ => cancel.Cancel()), cancel.Token);
+            Check(cancel.IsCancellationRequested && !canceled.Succeeded && !File.Exists(destination) &&
+                !Directory.EnumerateDirectories(cache).Any(), "mirror download cancellation retained output");
+        }
+
+        published = true;
+        var refreshed = (await service.ReadAsync(token)).Latest;
+        Check(refreshed.Version == replacement.Version, "the cloud listing still points to the previous release");
+        recentRequests.Clear();
+        var stale = await service.DownloadAsync(refreshed, destination, new Feedback(), token);
+        Check(!stale.Succeeded && !File.Exists(destination) && !Directory.EnumerateDirectories(cache).Any() &&
+            recentRequests.SequenceEqual(new[] { advertisedAsset, oldMirror }), "a stale proxy response was published or reused");
+
+        recentRequests.Clear();
+        honorsRevalidation = true;
+        unexpectedNotModified = true;
+        var missing = await service.DownloadAsync(refreshed, destination, new Feedback(), token);
+        Check(!missing.Succeeded && !File.Exists(destination) &&
+            recentRequests.SequenceEqual(new[] { advertisedAsset, liveMirror }), "unexpected 304 followed an old cache location");
+
+        recentRequests.Clear();
+        unexpectedNotModified = false;
+        var retry = await service.DownloadAsync(refreshed, destination, new Feedback(), token);
+        Check(retry.Succeeded && recentRequests.SequenceEqual(new[] { advertisedAsset, liveMirror }) &&
+            FileDigest(destination) == FileDigest(Path.Combine(replacement.Folder, "setup.exe")) &&
+            ReadZone(destination).Contains("ZoneId=3") && platform.Installs == 0,
+            "retry must revalidate both redirect and mirror rather than replaying the previous archive");
+        Console.WriteLine("PASS Tools retry revalidates both HTTP requests and rejects stale installer bytes");
     }
 }

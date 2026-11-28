@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 namespace NPDownloader.Core
@@ -88,9 +89,11 @@ namespace NPDownloader.Core
                 var url = source.Url;
                 for (int redirect = 0; redirect < 5; redirect++)
                 {
-                    using (var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                    using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                    request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
+                    using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                     {
-                        if ((int)response.StatusCode >= 300 && (int)response.StatusCode < 400)
+                        if ((int)response.StatusCode is >= 300 and < 400 && response.StatusCode != HttpStatusCode.NotModified)
                         {
                             var location = response.Headers.Location;
                             if (location == null || !Uri.TryCreate(url, location, out var next) || !ReleaseSource.AllowedUrl(next))
