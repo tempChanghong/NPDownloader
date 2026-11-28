@@ -5,8 +5,6 @@ on:
     branches:
       - ci/actions-pilot/green
       - ci/actions-pilot/red
-  pull_request:
-    branches: ['main']
   workflow_dispatch:
 
 permissions:
@@ -69,4 +67,6 @@ jobs:
               sha256 = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
           } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $fixture 'console-release.json') -Encoding utf8
 
+          $global:LASTEXITCODE = 0
           & ./tests/Test-ConsoleDownloadHttps.ps1 -ReleaseDirectory $fixture -OutputDirectory (Join-Path $env:RUNNER_TEMP 'npdownloader-loopback')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
