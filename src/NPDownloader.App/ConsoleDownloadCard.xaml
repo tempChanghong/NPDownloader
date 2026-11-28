@@ -12,6 +12,50 @@
       </ResourceDictionary.MergedDictionaries>
       <SolidColorBrush x:Key="Muted">#52655A</SolidColorBrush>
       <SolidColorBrush x:Key="CardBorder">#D7E3D9</SolidColorBrush>
+      <Style x:Key="TouchToggle" TargetType="ToggleButton">
+        <Setter Property="MinWidth" Value="44" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="Padding" Value="14,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        <Setter Property="BorderBrush" Value="{StaticResource CardBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ActionKeyboardFocus}" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ToggleButton">
+              <Border x:Name="Chrome" Background="{TemplateBinding Background}"
+                      BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                      CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                  RecognizesAccessKey="True" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Chrome" Property="Background" Value="#F2F6F3" />
+                  <Setter TargetName="Chrome" Property="BorderBrush" Value="#B9CBBF" />
+                </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                  <Setter TargetName="Chrome" Property="Background" Value="#EAF2EC" />
+                  <Setter TargetName="Chrome" Property="BorderBrush" Value="#8FA899" />
+                  <Setter Property="Foreground" Value="#233029" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                  <Setter TargetName="Chrome" Property="Background" Value="#DCE8DF" />
+                  <Setter TargetName="Chrome" Property="BorderBrush" Value="#7D9988" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                  <Setter TargetName="Chrome" Property="Opacity" Value="0.62" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
 
@@ -70,19 +114,16 @@
         <StackPanel x:Name="ActionPanel" Grid.Row="0" Grid.Column="1"
                     VerticalAlignment="Center" HorizontalAlignment="Right">
           <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Button x:Name="PrimaryActionButton" Style="{StaticResource TouchPrimary}" Margin="0,0,8,6"
+            <Button x:Name="PrimaryActionButton" Style="{StaticResource TouchPrimary}" MinWidth="84" Margin="0,0,8,6"
                     Content="安装" Click="PrimaryActionClicked" Visibility="Collapsed"
                     AutomationProperties.AutomationId="ConsolePrimaryAction" />
-            <ToggleButton x:Name="PortableToggle" MinHeight="44" Padding="14,0" Margin="0,0,0,6"
-                          Background="Transparent" Foreground="#52655A" BorderBrush="#D7E3D9" BorderThickness="1"
-                          Cursor="Hand" Content="便携 ZIP ▾" Visibility="Collapsed"
+            <ToggleButton x:Name="PortableToggle" Style="{StaticResource TouchToggle}" Margin="0,0,8,6"
+                          Content="便携 ZIP ▾" Visibility="Collapsed" Checked="PortableChecked"
                           AutomationProperties.Name="获取便携 ZIP" AutomationProperties.AutomationId="ConsolePortableToggle" />
+            <ToggleButton x:Name="MoreToggle" Style="{StaticResource TouchToggle}" Padding="12,0" Margin="0,0,0,6"
+                          BorderBrush="Transparent" Content="更多 ▾" Visibility="Collapsed" Checked="MoreChecked"
+                          AutomationProperties.Name="更多操作" AutomationProperties.AutomationId="ConsoleMoreToggle" />
           </WrapPanel>
-          <Button x:Name="UninstallActionButton" Style="{StaticResource TouchAction}"
-                  AutomationProperties.AutomationId="ConsoleUninstallAction" Click="UninstallActionClicked"
-                  Content="卸载安装版" MinHeight="44" Padding="12,0" Margin="0,2,0,0"
-                  HorizontalAlignment="Left" Background="Transparent" BorderBrush="#D7E3D9"
-                  Foreground="#52655A" Visibility="Collapsed" />
           <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
             <WrapPanel.Style>
               <Style TargetType="WrapPanel">
@@ -101,6 +142,21 @@
                     Margin="0,0,0,6" Click="DownloadZipClicked" Visibility="Collapsed"
                     AutomationProperties.AutomationId="ConsoleDownloadZipButton" />
           </WrapPanel>
+          <WrapPanel x:Name="MoreActions" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,2,0,0">
+            <WrapPanel.Style>
+              <Style TargetType="WrapPanel">
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsChecked, ElementName=MoreToggle}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </WrapPanel.Style>
+            <Button x:Name="UninstallActionButton" Style="{StaticResource TouchAction}"
+                    AutomationProperties.AutomationId="ConsoleUninstallAction" Click="UninstallActionClicked"
+                    Content="卸载安装版" Padding="12,0" Margin="0,0,0,6" />
+          </WrapPanel>
         </StackPanel>
       </Grid>
 
@@ -111,10 +167,10 @@
                      AutomationProperties.LiveSetting="Polite" />
           <TextBlock Text="学校连接配置、待核对记录、便携 ZIP 和已解压的便携版都会保留。"
                      Foreground="#52655A" Margin="0,4,0,10" TextWrapping="Wrap" />
-          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
             <Button x:Name="CancelUninstallButton" Style="{StaticResource TouchAction}"
                     AutomationProperties.AutomationId="ConsoleCancelUninstall" Click="CancelUninstallClicked"
-                    Content="取消" MinHeight="44" Margin="0,0,8,6" />
+                    Content="取消" MinHeight="44" Margin="0,0,12,6" />
             <Button x:Name="ConfirmUninstallButton" Style="{StaticResource TouchAction}"
                     AutomationProperties.AutomationId="ConsoleConfirmUninstall" Click="ConfirmUninstallClicked"
                     Content="确认卸载" IsDefault="False" MinHeight="44" Margin="0,0,0,6"

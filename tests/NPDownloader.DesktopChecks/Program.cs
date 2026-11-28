@@ -24,10 +24,14 @@ internal static partial class Program
         {
             if (args.Length == 1 && args[0] == "--window-commands") return CheckWindowCommands();
             if (args.Length == 2 && args[0] == "--probe-window-commands") return ProbeWindowCommands(args[1]);
-            if (args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
+            bool consoleCardOnly = args.Length == 2 && args[0] == "--console-card-layout";
+            if (!consoleCardOnly && args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
+            string evidence = consoleCardOnly ? args[1] : args[0];
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            Directory.CreateDirectory(args[0]);
+            Directory.CreateDirectory(evidence);
             CheckSharedControlStyles();
+            CheckConsoleCard(evidence);
+            if (consoleCardOnly) return 0;
             CheckLayout(args[0]);
             return 0;
         }

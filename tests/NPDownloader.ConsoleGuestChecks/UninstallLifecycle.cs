@@ -12,7 +12,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using NPDownloader.Core;
@@ -128,8 +131,7 @@ internal static partial class Program
                 try
                 {
                     ShowCard(service);
-                    await Wait(() => UninstallButton().IsEnabled, "installed card action");
-                    Click(UninstallButton());
+                    await OpenUninstallPreview();
                     await Wait(() => !_card.IsBusy && Text("FeedbackText").Contains("正在运行"), "installed app busy refusal");
                     Check(!File.Exists(AttemptFile) && !File.Exists(NativeLog) && Digest(Path.Combine(InstallPath, AppFile)) == appDigest &&
                         !active.HasExited, "running installed app blocks launch and is left intact");
@@ -140,9 +142,10 @@ internal static partial class Program
             }
 
             ShowCard(service);
-            await Wait(() => UninstallButton().IsEnabled, "uninstall preview ready");
-            Click(UninstallButton());
+            await OpenUninstallPreview();
             await Wait(() => ConfirmButton().IsVisible, "same-card confirmation");
+            Check(!Primary().IsVisible && !MoreButton().IsVisible && !((ToggleButton)_card.FindName("PortableToggle")).IsVisible,
+                "confirmation replaces the existing action row");
             Check(Text("UninstallTargetText").Contains(identity.Name) && Text("UninstallTargetText").Contains(DisplayNext) &&
                 !ConfirmButton().IsDefault, "confirmation names exact Windows user and installed version");
             Capture("confirmation-700");
@@ -151,7 +154,7 @@ internal static partial class Program
             await Wait(() => !ConfirmButton().IsVisible, "cancel confirmation");
             Check(!File.Exists(AttemptFile) && !File.Exists(NativeLog), "cancel creates no native attempt");
 
-            Click(UninstallButton());
+            await OpenUninstallPreview();
             await Wait(() => ConfirmButton().IsVisible, "stale-target preview");
             using (var entry = Registry.CurrentUser.OpenSubKey(ConsoleRegistration, writable: true))
             {
@@ -229,8 +232,7 @@ internal static partial class Program
     private static async Task RunUninstallActor(string media)
     {
         ShowCard(OfflineConsole(media));
-        await Wait(() => UninstallButton().IsEnabled, "child uninstall action");
-        Click(UninstallButton());
+        await OpenUninstallPreview();
         await Wait(() => ConfirmButton().IsVisible, "child original confirmation");
         Click(ConfirmButton());
         await Task.Delay(TimeSpan.FromSeconds(30));
@@ -238,6 +240,17 @@ internal static partial class Program
     }
 
     private static Button UninstallButton() => (Button)_card.FindName("UninstallActionButton");
+    private static ToggleButton MoreButton() => (ToggleButton)_card.FindName("MoreToggle");
+
+    private static async Task OpenUninstallPreview()
+    {
+        var more = MoreButton();
+        await Wait(() => more.IsEnabled && more.IsVisible, "installed card has the More action");
+        Check(!UninstallButton().IsVisible, "native uninstall is tucked away before expansion");
+        ((IToggleProvider)new ToggleButtonAutomationPeer(more).GetPattern(PatternInterface.Toggle)).Toggle();
+        await Wait(() => UninstallButton().IsEnabled && UninstallButton().IsVisible, "expanded uninstall action");
+        Click(UninstallButton());
+    }
     private static Button ConfirmButton() => (Button)_card.FindName("ConfirmUninstallButton");
     private static string AttemptId(string saved) => (string)new JavaScriptSerializer()
         .Deserialize<Dictionary<string, object>>(saved)["Folder"];

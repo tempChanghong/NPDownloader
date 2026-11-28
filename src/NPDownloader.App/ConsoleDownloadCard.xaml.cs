@@ -46,7 +46,8 @@ namespace NPDownloader.App
             get
             {
                 var problem = _installerListing?.Problem ?? _listing?.Problem;
-                return _reading || problem == FeedbackText.Text ? null : problem;
+                return _reading || _uninstallTarget is not null || _installed?.Pending == true ||
+                    problem == FeedbackText.Text ? null : problem;
             }
         }
 
@@ -256,6 +257,7 @@ namespace NPDownloader.App
         {
             if (_disposed || _downloading || _checking || _uninstalling || _uninstallTarget is not null ||
                 _service?.Installer is not { } installer) return;
+            MoreToggle.IsChecked = false;
             _checking = true;
             SetFeedback(null);
             Render();
@@ -276,7 +278,12 @@ namespace NPDownloader.App
                 if (!_disposed)
                 {
                     Render();
-                    if (_uninstallTarget is not null) CancelUninstallButton.Focus();
+                    if (_uninstallTarget is not null)
+                    {
+                        CancelUninstallButton.BringIntoView();
+                        CancelUninstallButton.Focus();
+                    }
+                    else if (MoreToggle.IsVisible && MoreToggle.IsEnabled) MoreToggle.Focus();
                 }
             }
         }
@@ -285,7 +292,18 @@ namespace NPDownloader.App
         {
             _uninstallTarget = null;
             Render();
-            UninstallActionButton.Focus();
+            if (MoreToggle.IsVisible && MoreToggle.IsEnabled) MoreToggle.Focus();
+            else if (PrimaryActionButton.IsVisible && PrimaryActionButton.IsEnabled) PrimaryActionButton.Focus();
+        }
+
+        private void PortableChecked(object sender, RoutedEventArgs e)
+        {
+            if (MoreToggle is not null) MoreToggle.IsChecked = false;
+        }
+
+        private void MoreChecked(object sender, RoutedEventArgs e)
+        {
+            if (PortableToggle is not null) PortableToggle.IsChecked = false;
         }
 
         private async void ConfirmUninstallClicked(object sender, RoutedEventArgs e)
@@ -480,7 +498,9 @@ namespace NPDownloader.App
             var listing = _listing;
             var release = listing?.Release;
             var builtIn = _service?.BuiltInRelease;
-            bool busy = _reading || _downloading || _uninstalling || _uninstallTarget is not null;
+            bool confirming = _uninstallTarget is not null;
+            bool pending = _installed?.Pending == true;
+            bool busy = _reading || _downloading || _uninstalling || confirming;
 
             ProgressPanel.Visibility = _downloading || _uninstalling ? Visibility.Visible : Visibility.Collapsed;
             CancelDownloadButton.IsEnabled = _downloading && _downloadCts is { IsCancellationRequested: false };
@@ -513,15 +533,21 @@ namespace NPDownloader.App
                 VersionLineText.Text = _installed.State switch
                 {
                     "INSTALLED" => $"已安装 {_installed.Version}",
+                    "UNKNOWN" when pending => "",
                     "UNKNOWN" => "本机安装待核对",
                     _ when _bundledSetup is { } setup => $"未安装 · 内置 {setup.Version}",
                     _ => "未安装"
                 };
             else if (hasPackage && !_featured) VersionLineText.Text += " · x64 便携版";
-            SummaryText.Text = _installed?.Pending == true ? (_installed.PendingAction == "uninstall" ? "上次卸载结果待核对。" : "上次操作结果待核对。") :
+            VersionLineText.Visibility = VersionLineText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            SummaryText.Text = pending ? (_installed!.PendingAction == "uninstall" ? "上次卸载结果待核对。" : "上次操作结果待核对。") :
                 _installed?.Problem ?? (
                 _installed is null && hasPackage && _featured ? "Windows x64 便携版，解压即可使用。" : "");
             SummaryText.Visibility = SummaryText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            bool repeatedPending = pending &&
+                FeedbackText.Text.EndsWith("请用「核对本机」查看原操作。", StringComparison.Ordinal);
+            FeedbackText.Visibility = repeatedPending || string.IsNullOrWhiteSpace(FeedbackText.Text)
+                ? Visibility.Collapsed : Visibility.Visible;
 
             bool hasProblem = !string.IsNullOrWhiteSpace(CloudProblem);
             ProblemBorder.Visibility = hasProblem ? Visibility.Visible : Visibility.Collapsed;
@@ -529,14 +555,19 @@ namespace NPDownloader.App
 
             PrimaryActionButton.Content = action.Text;
             PrimaryActionButton.Visibility = action.Action == PrimaryAction.None ? Visibility.Collapsed : Visibility.Visible;
-            PrimaryActionButton.IsEnabled = !_downloading && !_checking && !_uninstalling && _uninstallTarget is null && (!_reading ||
+            PrimaryActionButton.IsEnabled = !_downloading && !_checking && !_uninstalling && !confirming && (!_reading ||
                 action.Action is PrimaryAction.Open or PrimaryAction.Inspect or PrimaryAction.InstallBuiltIn);
-            UninstallActionButton.Visibility = _installed?.State == "INSTALLED" && _installed.Pending == false ?
-                Visibility.Visible : Visibility.Collapsed;
-            UninstallActionButton.IsEnabled = !_downloading && !_checking && !_uninstalling && _uninstallTarget is null;
-            UninstallConfirmationPanel.Visibility = _uninstallTarget is null ? Visibility.Collapsed : Visibility.Visible;
+            bool canShowUninstall = _installed?.State == "INSTALLED" && !pending;
+            bool showActions = !confirming && !_uninstalling && !_downloading;
+            MoreToggle.Visibility = canShowUninstall ? Visibility.Visible : Visibility.Collapsed;
+            MoreToggle.IsEnabled = showActions && !_checking;
+            UninstallActionButton.IsEnabled = MoreToggle.IsEnabled && canShowUninstall;
+            if (!canShowUninstall || !showActions) MoreToggle.IsChecked = false;
+            ActionPanel.Visibility = showActions ? Visibility.Visible : Visibility.Collapsed;
+            UninstallConfirmationPanel.Visibility = confirming ? Visibility.Visible : Visibility.Collapsed;
             PortableToggle.Visibility = hasPackage ? Visibility.Visible : Visibility.Collapsed;
-            PortableToggle.IsEnabled = !_downloading && !_uninstalling && _uninstallTarget is null;
+            PortableToggle.IsEnabled = showActions && !_checking;
+            if (!hasPackage || !showActions) PortableToggle.IsChecked = false;
 
             bool cloudUsable = !_reading && release is not null;
             DownloadZipButton.Content = builtIn is null ? "下载 ZIP" : "下载云端 ZIP";
