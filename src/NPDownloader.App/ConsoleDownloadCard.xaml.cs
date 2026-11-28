@@ -347,7 +347,7 @@ namespace NPDownloader.App
 
         private async void DownloadZipClicked(object sender, RoutedEventArgs e)
         {
-            if (_disposed || _service is null || _reading || _downloading || _uninstalling || _uninstallTarget is not null) return;
+            if (_disposed || _service is null || _reading || _checking || _downloading || _uninstalling || _uninstallTarget is not null) return;
             var release = _listing?.Release;
             if (release is null) return;
 
@@ -425,7 +425,7 @@ namespace NPDownloader.App
 
         private async void SaveBuiltInZipClicked(object sender, RoutedEventArgs e)
         {
-            if (_disposed || _service is null || _downloading || _uninstalling || _uninstallTarget is not null) return;
+            if (_disposed || _service is null || _checking || _downloading || _uninstalling || _uninstallTarget is not null) return;
             var release = _service.BuiltInRelease;
             if (release is null) return;
 
@@ -513,7 +513,7 @@ namespace NPDownloader.App
             var builtIn = _service?.BuiltInRelease;
             bool confirming = _uninstallTarget is not null;
             bool pending = _installed?.Pending == true;
-            bool busy = _reading || _downloading || _uninstalling || confirming;
+            bool busy = _reading || _checking || _downloading || _uninstalling || confirming;
 
             ProgressPanel.Visibility = _downloading || _uninstalling ? Visibility.Visible : Visibility.Collapsed;
             CancelDownloadButton.IsEnabled = _downloading && _downloadCts is { IsCancellationRequested: false };
@@ -567,7 +567,7 @@ namespace NPDownloader.App
             ProblemBorder.Visibility = hasProblem ? Visibility.Visible : Visibility.Collapsed;
             ProblemText.Text = hasProblem ? CloudProblem : "";
 
-            PrimaryActionButton.Content = action.Text;
+            PrimaryActionButton.Content = _checking && action.Action == PrimaryAction.Inspect ? "正在核对…" : action.Text;
             PrimaryActionButton.Visibility = action.Action == PrimaryAction.None ? Visibility.Collapsed : Visibility.Visible;
             PrimaryActionButton.IsEnabled = !_downloading && !_checking && !_uninstalling && !confirming && (!_reading ||
                 action.Action is PrimaryAction.Open or PrimaryAction.Inspect or PrimaryAction.InstallBuiltIn);
@@ -579,18 +579,20 @@ namespace NPDownloader.App
             if (!canShowUninstall || !showActions) MoreToggle.IsChecked = false;
             ActionPanel.Visibility = showActions ? Visibility.Visible : Visibility.Collapsed;
             UninstallConfirmationPanel.Visibility = confirming ? Visibility.Visible : Visibility.Collapsed;
+            bool cloudUsable = !_reading && release is not null;
+            bool hasPortableAction = builtIn is not null || cloudUsable;
             PortableToggle.Style = (Style)FindResource(_featured && action.Action == PrimaryAction.None
                 ? "FeaturedPortableToggle" : "TouchToggle");
             PortableToggle.Visibility = hasPackage ? Visibility.Visible : Visibility.Collapsed;
-            PortableToggle.IsEnabled = showActions && !_checking;
-            if (!hasPackage || !showActions) PortableToggle.IsChecked = false;
+            PortableToggle.IsEnabled = showActions && !_checking && hasPortableAction;
+            PortableToggle.ToolTip = _reading && !hasPortableAction ? "正在检查可用的便携 ZIP…" : null;
+            if (!PortableToggle.IsEnabled) PortableToggle.IsChecked = false;
 
-            bool cloudUsable = !_reading && release is not null;
             DownloadZipButton.Content = builtIn is null ? "下载 ZIP" : "下载云端 ZIP";
             DownloadZipButton.Visibility = cloudUsable ? Visibility.Visible : Visibility.Collapsed;
             DownloadZipButton.IsEnabled = !busy && cloudUsable;
             SaveBuiltInZipButton.Visibility = builtIn is not null ? Visibility.Visible : Visibility.Collapsed;
-            SaveBuiltInZipButton.IsEnabled = !_downloading && !_uninstalling && _uninstallTarget is null && builtIn is not null;
+            SaveBuiltInZipButton.IsEnabled = showActions && !_checking && builtIn is not null;
 
             StateChanged?.Invoke();
         }

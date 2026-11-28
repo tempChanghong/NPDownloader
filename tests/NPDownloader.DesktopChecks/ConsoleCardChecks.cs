@@ -81,6 +81,27 @@ internal static partial class Program
         Call(card, "Render");
         Check(Visible(feedback), "specific reconciliation errors remain visible");
 
+        portable.IsChecked = true;
+        Set(card, "_reading", true);
+        Call(card, "Render");
+        Check(!portable.IsEnabled && portable.IsChecked == false && !Visible(downloadZip),
+            "refresh cannot leave an empty cloud-only portable disclosure");
+        Check(primary.IsEnabled && Equals(primary.Content, "核对本机"),
+            "local reconciliation remains available while the cloud listing refreshes");
+
+        var offline = new ConsoleDownloadService(null);
+        Set(offline, "<BuiltInRelease>k__BackingField", package);
+        Set(card, "_service", offline);
+        Call(card, "Render");
+        var saveZip = Part<Button>(card, "SaveBuiltInZipButton");
+        Check(portable.IsEnabled && saveZip.IsEnabled,
+            "an embedded portable package remains usable while the cloud is slow");
+        portable.IsChecked = true;
+        Set(card, "_checking", true);
+        Call(card, "Render");
+        Check(!saveZip.IsEnabled && portable.IsChecked == false && !primary.IsEnabled && Equals(primary.Content, "正在核对…"),
+            "local reconciliation shows work in progress and collapses the disabled portable action");
+
         void Resize(Size size)
         {
             typeof(ConsoleDownloadCard).GetMethod("ApplyResponsiveLayout", Private).Invoke(card, new object[] { size.Width == 700 });

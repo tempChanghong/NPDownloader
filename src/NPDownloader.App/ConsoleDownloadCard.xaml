@@ -134,7 +134,7 @@
                     Content="安装" Click="PrimaryActionClicked" Visibility="Collapsed"
                     AutomationProperties.AutomationId="ConsolePrimaryAction" />
             <ToggleButton x:Name="PortableToggle" Style="{StaticResource TouchToggle}" Margin="0,0,8,6"
-                          Content="便携 ZIP ▾" Visibility="Collapsed" Checked="PortableChecked"
+                          Content="便携 ZIP ▾" Visibility="Collapsed" Checked="PortableChecked" ToolTipService.ShowOnDisabled="True"
                           AutomationProperties.Name="获取便携 ZIP" AutomationProperties.AutomationId="ConsolePortableToggle" />
             <ToggleButton x:Name="MoreToggle" Style="{StaticResource TouchToggle}" Padding="12,0" Margin="0,0,0,6"
                           BorderBrush="Transparent" Content="更多 ▾" Visibility="Collapsed" Checked="MoreChecked"
