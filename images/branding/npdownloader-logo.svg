@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+<title>NPDownloader · Standard</title>
+<defs><linearGradient id="family-gradient-0" gradientUnits="userSpaceOnUse" x1="51" y1="17" x2="114" y2="105"><stop offset="0" stop-color="#147D68"/><stop offset="0.46" stop-color="#2668B2"/><stop offset="0.65" stop-color="#766595"/><stop offset="0.81" stop-color="#AE6D78"/><stop offset="1" stop-color="#D97732"/></linearGradient></defs>
+<path id="Arrow-0" fill="url(#family-gradient-0)" d="M39 53 H50 V26 C50 22 52 19 56 18 L72 12 C76 10.6 79 13.3 79 17.4 V53 H93 C99 53 101 59 97 63 L71.5 88 C68.5 91.1 63.6 91.1 60.5 88 L35 63 C31 59 33 53 39 53 Z"/>
+<path id="Dock-0" fill="url(#family-gradient-0)" d="M12 83 C12 78.6 15.6 75 20 75 H22 C26.4 75 30 78.6 30 83 V94 C30 99 34 103 39 103 H89 C94 103 98 99 98 94 V85 C98 81.5 100 79 103 78 L108 76.3 C112 75 116 78 116 82.2 V95 C116 109.4 104.4 121 90 121 H38 C23.6 121 12 109.4 12 95 Z"/>
+</svg>
