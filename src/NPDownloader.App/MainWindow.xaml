@@ -10,125 +10,67 @@
                   CornerRadius="0" UseAeroCaptionButtons="False" />
   </WindowChrome.WindowChrome>
   <Window.Resources>
-    <SolidColorBrush x:Key="Muted">#52655A</SolidColorBrush>
-    <Style x:Key="Action" TargetType="Button">
-      <Setter Property="MinHeight" Value="44" />
-      <Setter Property="Padding" Value="16,8" />
-      <Setter Property="Background" Value="#FFFFFF" />
-      <Setter Property="BorderBrush" Value="#BCCFC3" />
-      <Setter Property="Foreground" Value="#233C31" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Face" CornerRadius="8" BorderThickness="{TemplateBinding BorderThickness}"
-                    BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#24845E" /></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#084D37" /><Setter TargetName="Face" Property="BorderThickness" Value="2" /></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.82" /></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value="0.52" /></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Action}">
-      <Setter Property="Background" Value="#17664C" />
-      <Setter Property="BorderBrush" Value="#17664C" />
-      <Setter Property="Foreground" Value="White" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <Style x:Key="CaptionButton" TargetType="Button">
-      <Setter Property="Width" Value="44" />
-      <Setter Property="Height" Value="44" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Foreground" Value="#233C31" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="ChromeFace" CornerRadius="6" Margin="2"
-                    Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ChromeFace" Property="Background" Value="#E3EEE8" /></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ChromeFace" Property="BorderBrush" Value="#084D37" /><Setter TargetName="ChromeFace" Property="BorderThickness" Value="2" /></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="ChromeFace" Property="Background" Value="#D2E4DA" /></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="CloseCaptionButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="ChromeFace" CornerRadius="6" Margin="2"
-                    Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="ChromeFace" Property="Background" Value="#C42B1C" />
-                <Setter Property="Foreground" Value="White" />
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="ChromeFace" Property="BorderBrush" Value="#084D37" />
-                <Setter TargetName="ChromeFace" Property="BorderThickness" Value="2" />
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="ChromeFace" Property="Background" Value="#A32014" />
-                <Setter Property="Foreground" Value="White" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="NavTabItem" TargetType="TabItem">
-      <Setter Property="MinHeight" Value="44" />
-      <Setter Property="Padding" Value="18,8" />
-      <Setter Property="Margin" Value="0,0,8,0" />
-      <Setter Property="Foreground" Value="#52655A" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="TabItem">
-            <Border x:Name="TabFace" CornerRadius="8" Background="Transparent" BorderBrush="Transparent"
-                    BorderThickness="1" Padding="{TemplateBinding Padding}">
-              <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="TabFace" Property="Background" Value="#E3EEE8" />
-                <Setter TargetName="TabFace" Property="BorderBrush" Value="#C4DBD0" />
-                <Setter Property="Foreground" Value="#195D47" />
-              </Trigger>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="TabFace" Property="BorderBrush" Value="#24845E" />
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="TabFace" Property="BorderBrush" Value="#084D37" />
-                <Setter TargetName="TabFace" Property="BorderThickness" Value="2" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/NPDownloader;component/ControlStyles.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <SolidColorBrush x:Key="Muted">#52655A</SolidColorBrush>
+      <Style x:Key="CaptionButton" TargetType="Button">
+        <Setter Property="Width" Value="44" />
+        <Setter Property="Height" Value="44" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="#233C31" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="ChromeFace" CornerRadius="6" Margin="2"
+                      Background="{TemplateBinding Background}"
+                      BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ChromeFace" Property="Background" Value="#E3EEE8" /></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ChromeFace" Property="BorderBrush" Value="#084D37" /><Setter TargetName="ChromeFace" Property="BorderThickness" Value="2" /></Trigger>
+                <Trigger Property="IsPressed" Value="True"><Setter TargetName="ChromeFace" Property="Background" Value="#D2E4DA" /></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style x:Key="CloseCaptionButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="ChromeFace" CornerRadius="6" Margin="2"
+                      Background="{TemplateBinding Background}"
+                      BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="ChromeFace" Property="Background" Value="#C42B1C" />
+                  <Setter Property="Foreground" Value="White" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                  <Setter TargetName="ChromeFace" Property="BorderBrush" Value="#084D37" />
+                  <Setter TargetName="ChromeFace" Property="BorderThickness" Value="2" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                  <Setter TargetName="ChromeFace" Property="Background" Value="#A32014" />
+                  <Setter Property="Foreground" Value="White" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+    </ResourceDictionary>
   </Window.Resources>
 
   <Border Background="#F4F7F5" BorderBrush="#CFDCD4">
@@ -249,14 +191,12 @@
                 <StackPanel Margin="0,0,12,0">
                   <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="学校维护" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,2" />
-                    <Border Background="#E3EEE8" CornerRadius="6" Padding="9,3" VerticalAlignment="Center" Margin="0,0,0,2">
-                      <TextBlock x:Name="SidebarDevice" Foreground="#17664C" FontSize="12" FontWeight="SemiBold"
+                    <TextBlock x:Name="SidebarDevice" VerticalAlignment="Center" Margin="0,0,0,2" Foreground="#17664C" FontSize="12" FontWeight="SemiBold"
                                  Text="本机" TextWrapping="Wrap" />
-                    </Border>
                   </WrapPanel>
                   <TextBlock x:Name="LastCheck" Margin="0,4,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
                 </StackPanel>
-                <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource Action}" Content="刷新状态"
+                <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource QuietAction}" Content="刷新状态"
                         VerticalAlignment="Center" Click="RefreshClicked" />
               </Grid>
 
@@ -296,7 +236,7 @@
                   <TextBlock x:Name="ScopeLine" TextWrapping="Wrap" Margin="0,7,0,0" LineHeight="21" />
                   <TextBlock x:Name="ScopeHint" Foreground="{StaticResource Muted}"
                              TextWrapping="Wrap" Margin="0,5,0,0" />
-                  <Button x:Name="ConsentButton" Style="{StaticResource Primary}" Content="同意此大屏纳管" HorizontalAlignment="Left"
+                  <Button x:Name="ConsentButton" Style="{StaticResource TouchPrimary}" Content="同意此大屏纳管" HorizontalAlignment="Left"
                           Margin="0,12,0,0" Visibility="Collapsed" Click="ConsentClicked" />
                 </StackPanel>
               </Border>
@@ -307,7 +247,7 @@
                   <TextBlock Text="发现未完成的升级事务" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock Text="可恢复上次已批准的升级事务。Windows 可能需要管理员确认。" Foreground="{StaticResource Muted}"
                              Margin="0,6,0,0" TextWrapping="Wrap" />
-                  <Button x:Name="RecoveryButton" Style="{StaticResource Action}" Content="恢复上次升级" HorizontalAlignment="Left"
+                  <Button x:Name="RecoveryButton" Style="{StaticResource TouchAction}" Content="恢复上次升级" HorizontalAlignment="Left"
                           Margin="0,12,0,0" Click="RecoveryClicked" />
                 </StackPanel>
               </Border>
@@ -321,14 +261,14 @@
                       <TextBlock x:Name="ReceiptHeading" Text="本次维护详情" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
                       <TextBlock x:Name="ReceiptMeta" Foreground="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
                     </StackPanel>
-                    <Button x:Name="ToggleReceiptButton" Grid.Column="1" Style="{StaticResource Action}" Content="展开详情"
+                    <Button x:Name="ToggleReceiptButton" Grid.Column="1" Style="{StaticResource QuietAction}" Content="展开详情"
                             VerticalAlignment="Center" Click="ToggleReceiptClicked" />
                   </Grid>
                   <Border x:Name="ReceiptBody" BorderBrush="#E5EEE8" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,12,0,0"
                           Visibility="Collapsed">
                     <StackPanel>
                       <TextBlock x:Name="ReceiptDetailsText" TextWrapping="Wrap" LineHeight="23" />
-                      <Button x:Name="CopyReceiptButton" Style="{StaticResource Action}" Content="复制对账摘要" HorizontalAlignment="Left"
+                      <Button x:Name="CopyReceiptButton" Style="{StaticResource TouchAction}" Content="复制对账摘要" HorizontalAlignment="Left"
                               Margin="0,12,0,0" Click="CopyReceiptClicked" />
                       <TextBlock x:Name="ReceiptCopyFeedback" Foreground="{StaticResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap"
                                  Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />

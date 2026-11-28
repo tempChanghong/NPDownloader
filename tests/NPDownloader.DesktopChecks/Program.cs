@@ -27,6 +27,7 @@ internal static partial class Program
             if (args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             Directory.CreateDirectory(args[0]);
+            CheckSharedControlStyles();
             CheckLayout(args[0]);
             return 0;
         }

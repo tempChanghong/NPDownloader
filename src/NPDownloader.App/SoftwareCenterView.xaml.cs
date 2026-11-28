@@ -21,11 +21,8 @@ namespace NPDownloader.App
             Uninstalling
         }
 
-        private static readonly Brush BadgeNeutralBg = new SolidColorBrush(Color.FromRgb(227, 238, 232));
         private static readonly Brush BadgeNeutralFg = new SolidColorBrush(Color.FromRgb(23, 102, 76));
-        private static readonly Brush BadgeWarnBg = new SolidColorBrush(Color.FromRgb(255, 243, 214));
         private static readonly Brush BadgeWarnFg = new SolidColorBrush(Color.FromRgb(122, 79, 1));
-        private static readonly Brush BadgeErrorBg = new SolidColorBrush(Color.FromRgb(254, 236, 235));
         private static readonly Brush BadgeErrorFg = new SolidColorBrush(Color.FromRgb(180, 35, 24));
         private static readonly Brush FeedbackNormalFg = new SolidColorBrush(Color.FromRgb(82, 101, 90));
         private static readonly Brush FeedbackErrorFg = new SolidColorBrush(Color.FromRgb(180, 35, 24));
@@ -491,7 +488,7 @@ namespace NPDownloader.App
 
             if (snapshot is null)
             {
-                SetBadge(_reading ? "读取中" : "状态待核对", BadgeNeutralBg, BadgeNeutralFg);
+                SetBadge(_reading ? "读取中" : "状态待核对", BadgeNeutralFg);
                 VersionLineText.Text = "正在核对本机已安装版本与可用安装包…";
                 StatusSummaryText.Visibility = Visibility.Visible;
                 StatusSummaryText.Text = _reading
@@ -569,7 +566,7 @@ namespace NPDownloader.App
         {
             if (isUnknown)
             {
-                SetBadge("安装状态未知", BadgeErrorBg, BadgeErrorFg);
+                SetBadge("安装状态未知", BadgeErrorFg);
                 StatusSummaryText.Text = "核对原安装后再刷新。";
                 return;
             }
@@ -578,24 +575,24 @@ namespace NPDownloader.App
             {
                 if (snapshot.PackageReady)
                 {
-                    SetBadge("已下载（未安装）", BadgeWarnBg, BadgeWarnFg);
+                    SetBadge("已下载（未安装）", BadgeWarnFg);
                     StatusSummaryText.Text = "安装包已验签，可以从这里安装。";
                 }
                 else if (snapshot.Latest is { } available)
                 {
-                    SetBadge("未安装", BadgeNeutralBg, BadgeNeutralFg);
+                    SetBadge("未安装", BadgeNeutralFg);
                     StatusSummaryText.Text = !string.IsNullOrWhiteSpace(builtInVersion)
                         ? $"云端安装包 {FormatSize(available.SizeBytes)}。"
                         : $"安装包 {FormatSize(available.SizeBytes)}。";
                 }
                 else if (!string.IsNullOrWhiteSpace(builtInVersion))
                 {
-                    SetBadge("未安装", BadgeNeutralBg, BadgeNeutralFg);
+                    SetBadge("未安装", BadgeNeutralFg);
                     StatusSummaryText.Text = "";
                 }
                 else
                 {
-                    SetBadge("未安装", BadgeWarnBg, BadgeWarnFg);
+                    SetBadge("未安装", BadgeWarnFg);
                     StatusSummaryText.Text = "";
                 }
                 return;
@@ -603,27 +600,26 @@ namespace NPDownloader.App
 
             if (snapshot.HasUpdate && snapshot.Latest is { } target)
             {
-                SetBadge(snapshot.PackageReady ? "可更新（包已下载）" : "发现新版本", BadgeWarnBg, BadgeWarnFg);
+                SetBadge(snapshot.PackageReady ? "可更新（包已下载）" : "发现新版本", BadgeWarnFg);
                 StatusSummaryText.Text = snapshot.PackageReady
                     ? "新版安装包已验签。"
                     : $"安装包 {FormatSize(target.SizeBytes)}。更新沿用现有安装位置。";
             }
             else if (_reading || !string.IsNullOrWhiteSpace(snapshot.CatalogProblem))
             {
-                SetBadge("已安装", BadgeNeutralBg, BadgeNeutralFg);
+                SetBadge("已安装", BadgeNeutralFg);
                 StatusSummaryText.Text = _reading ? "正在核对云端版本。" : "";
             }
             else
             {
-                SetBadge("已安装", BadgeNeutralBg, BadgeNeutralFg);
+                SetBadge("已安装", BadgeNeutralFg);
                 StatusSummaryText.Text = "暂无可用更新。";
             }
         }
 
-        private void SetBadge(string text, Brush background, Brush foreground)
+        private void SetBadge(string text, Brush foreground)
         {
             StatusBadgeText.Text = text;
-            StatusBadgeBorder.Background = background;
             StatusBadgeText.Foreground = foreground;
         }
 

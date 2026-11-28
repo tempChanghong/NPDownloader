@@ -6,63 +6,36 @@
              UseLayoutRounding="True"
              AutomationProperties.AutomationId="SchoolAccessPresetCard">
   <UserControl.Resources>
-    <SolidColorBrush x:Key="Muted">#52655A</SolidColorBrush>
-    <SolidColorBrush x:Key="CardBorder">#D7E3D9</SolidColorBrush>
-    <Style x:Key="TouchAction" TargetType="Button">
-      <Setter Property="MinHeight" Value="44" />
-      <Setter Property="Padding" Value="16,9" />
-      <Setter Property="Background" Value="#FFFFFF" />
-      <Setter Property="BorderBrush" Value="#BCCFC3" />
-      <Setter Property="Foreground" Value="#233C31" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Face" CornerRadius="8" BorderThickness="{TemplateBinding BorderThickness}"
-                    BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}"
-                    Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#24845E" /></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#084D37" /><Setter TargetName="Face" Property="BorderThickness" Value="2" /></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.82" /></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value="0.52" /></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="TouchPrimary" TargetType="Button" BasedOn="{StaticResource TouchAction}">
-      <Setter Property="Background" Value="#17664C" />
-      <Setter Property="BorderBrush" Value="#17664C" />
-      <Setter Property="Foreground" Value="White" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <Style x:Key="TouchInput" TargetType="TextBox">
-      <Setter Property="MinHeight" Value="44" />
-      <Setter Property="Padding" Value="12,9" />
-      <Setter Property="Background" Value="#FFFFFF" />
-      <Setter Property="BorderBrush" Value="#BCCFC3" />
-      <Setter Property="Foreground" Value="#1F2D27" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="TextBox">
-            <Border x:Name="FieldBorder" CornerRadius="8" Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-              <ScrollViewer x:Name="PART_ContentHost" Margin="0" VerticalAlignment="Center" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="FieldBorder" Property="BorderBrush" Value="#24845E" /></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FieldBorder" Property="BorderBrush" Value="#084D37" /><Setter TargetName="FieldBorder" Property="BorderThickness" Value="2" /></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/NPDownloader;component/ControlStyles.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <SolidColorBrush x:Key="Muted">#52655A</SolidColorBrush>
+      <SolidColorBrush x:Key="CardBorder">#D7E3D9</SolidColorBrush>
+      <Style x:Key="TouchInput" TargetType="TextBox">
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="Padding" Value="12,9" />
+        <Setter Property="Background" Value="#FFFFFF" />
+        <Setter Property="BorderBrush" Value="#BCCFC3" />
+        <Setter Property="Foreground" Value="#1F2D27" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="TextBox">
+              <Border x:Name="FieldBorder" CornerRadius="8" Background="{TemplateBinding Background}"
+                      BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                <ScrollViewer x:Name="PART_ContentHost" Margin="0" VerticalAlignment="Center" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="FieldBorder" Property="BorderBrush" Value="#24845E" /></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FieldBorder" Property="BorderBrush" Value="#084D37" /><Setter TargetName="FieldBorder" Property="BorderThickness" Value="2" /></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+    </ResourceDictionary>
   </UserControl.Resources>
 
   <Border Background="White" BorderBrush="{StaticResource CardBorder}"
@@ -82,11 +55,8 @@
           <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
             <TextBlock Text="学校接入" FontSize="17" FontWeight="SemiBold"
                        VerticalAlignment="Center" Margin="0,0,10,3" />
-            <Border Background="#EEF3F0" BorderBrush="#D2DFD7" BorderThickness="1" CornerRadius="12"
-                    Padding="9,2" VerticalAlignment="Center" Margin="0,0,0,3">
-              <TextBlock Text="可选" Foreground="#52655A" FontSize="12" FontWeight="SemiBold"
+            <TextBlock Text="可选" Margin="0,0,10,2" VerticalAlignment="Center" Foreground="#52655A" FontSize="12" FontWeight="SemiBold"
                          AutomationProperties.AutomationId="SchoolPresetOptionalBadge" />
-            </Border>
           </WrapPanel>
           <TextBlock Margin="0,4,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap" LineHeight="20"
                      Text="新建或导入 .np-school.json 供 NPEduTools 引导读取，不执行配对，无需密码。" />
@@ -106,11 +76,10 @@
         </WrapPanel>
       </Grid>
 
-      <Border x:Name="WorkspacePanel" Background="#F4F7F5" BorderBrush="#D7E3D9" BorderThickness="1"
-              CornerRadius="8" Padding="14,12" Margin="0,12,0,0" Visibility="Collapsed">
+      <Border x:Name="WorkspacePanel" Style="{StaticResource InlineActionSection}" Margin="0,12,0,0" Visibility="Collapsed">
         <StackPanel>
           <DockPanel LastChildFill="True" Margin="0,0,0,8">
-            <Button x:Name="FoldPresetButton" DockPanel.Dock="Right" Style="{StaticResource TouchAction}"
+            <Button x:Name="FoldPresetButton" DockPanel.Dock="Right" Style="{StaticResource QuietAction}"
                     Content="收起" Padding="14,8" Margin="12,0,0,0" VerticalAlignment="Center"
                     ToolTip="收起并保留当前草稿" Click="FoldPresetClicked"
                     AutomationProperties.AutomationId="SchoolPresetFoldButton" />
@@ -157,7 +126,7 @@
             <Button x:Name="ReplacePresetButton" Style="{StaticResource TouchAction}" Content="更换文件"
                     Margin="0,0,8,6" Click="ImportPresetClicked" Visibility="Collapsed"
                     AutomationProperties.AutomationId="SchoolPresetReplaceButton" />
-            <Button x:Name="MorePresetButton" Style="{StaticResource TouchAction}" Content="更多"
+            <Button x:Name="MorePresetButton" Style="{StaticResource QuietAction}" Content="更多"
                     Margin="0,0,8,6" Click="MorePresetClicked" Visibility="Collapsed"
                     AutomationProperties.AutomationId="SchoolPresetMoreButton">
               <Button.ContextMenu>
