@@ -1,15 +1,18 @@
 using System;
 using System.ComponentModel;
+using System.Configuration;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Reflection;
 using System.Security;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using NPDownloader.Core;
@@ -38,13 +41,52 @@ namespace NPDownloader.App
         {
             InitializeComponent();
             _poll.Tick += async (_, _) => await ReadAsync();
-            Loaded += async (_, _) => { _poll.Start(); await ReadAsync(); };
+            Loaded += (_, _) => SoftwareCenter.Initialize(CreateLocalSoftwareService(),
+                new ConsoleDownloadService(Setting("ConsoleReleaseManifestUri")));
+            Closing += (_, args) =>
+            {
+                if (SoftwareCenter.IsChangingInstallation) args.Cancel = true;
+            };
             Closed += (_, _) =>
             {
                 _poll.Stop();
+                SoftwareCenter.DisposeView();
                 _lifetime.Cancel();
                 _lifetime.Dispose();
             };
+        }
+
+        private async void DownloaderTabChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (!ReferenceEquals(args.Source, DownloaderTabs) || !IsLoaded) return;
+            if (DownloaderTabs.SelectedIndex != 1) { _poll.Stop(); return; }
+            _poll.Start();
+            await ReadAsync();
+        }
+
+        private void MinimizeWindowClicked(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+
+        private void MaximizeRestoreWindowClicked(object sender, RoutedEventArgs e)
+        {
+            if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+            else SystemCommands.MaximizeWindow(this);
+        }
+
+        private void CloseWindowClicked(object sender, RoutedEventArgs e) => SystemCommands.CloseWindow(this);
+
+        private static LocalSoftwareService CreateLocalSoftwareService()
+        {
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("NPDownloader.Publisher.xml");
+            using var reader = stream is null ? null : new StreamReader(stream);
+            string cacheRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NPDownloader", "SoftwareCenter", "cache");
+            return new LocalSoftwareService(Setting("LocalSoftwareCatalogUri"), reader?.ReadToEnd(), cacheRoot);
+        }
+
+        private static string? Setting(string key)
+        {
+            try { return ConfigurationManager.AppSettings[key]; }
+            catch (ConfigurationErrorsException) { return null; }
         }
 
         private async void RefreshClicked(object sender, RoutedEventArgs e) => await ReadAsync();

@@ -50,28 +50,15 @@ namespace NPDownloader.Worker
         }
     }
 
-    internal sealed class ReleaseSource
+    internal static class WorkerReleaseSource
     {
-        internal string Version { get; private set; }
-        internal string Hash { get; private set; }
-        internal Uri Url { get; private set; }
-        internal long Bytes { get; private set; }
-
         internal static ReleaseSource Read(Dictionary<string,object> plan, string key, string requiredVersion)
         {
             if (!(plan[key] is Dictionary<string,object> row)) throw Wire.Invalid();
             Wire.Keys(row, "version", "url", "sha256", "sizeBytes");
-            string hash = Wire.Text(row, "sha256");
-            if (Wire.Text(row,"version") != requiredVersion || hash.Length != 64 ||
-                hash.Any(c => !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) ||
+            if (Wire.Text(row,"version") != requiredVersion ||
                 !(row["sizeBytes"] is int || row["sizeBytes"] is long)) throw Wire.Invalid();
-            long size = Convert.ToInt64(row["sizeBytes"]);
-            if (size < 1 || size > 4L * 1024 * 1024 * 1024 ||
-                !Uri.TryCreate(Wire.Text(row, "url"), UriKind.Absolute, out var url) || !AllowedUrl(url)) throw Wire.Invalid();
-            return new ReleaseSource { Version = requiredVersion, Hash = hash, Url = url, Bytes = size };
+            return new ReleaseSource(requiredVersion, Wire.Text(row, "sha256"), Wire.Text(row, "url"), Convert.ToInt64(row["sizeBytes"]));
         }
-
-        internal static bool AllowedUrl(Uri url) => url != null && url.IsAbsoluteUri && url.Scheme == Uri.UriSchemeHttps &&
-            string.IsNullOrEmpty(url.UserInfo) && string.IsNullOrEmpty(url.Fragment);
     }
 }

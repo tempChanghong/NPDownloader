@@ -4,6 +4,7 @@
   <Project Path="src/NPDownloader.Worker/NPDownloader.Worker.csproj" />
   <Folder Name="/tests/">
     <Project Path="tests/NPDownloader.Core.Tests/NPDownloader.Core.Tests.csproj" />
+    <Project Path="tests/NPDownloader.DesktopChecks/NPDownloader.DesktopChecks.csproj" />
     <Project Path="tests/NPDownloader.Worker.Checks/NPDownloader.Worker.Checks.csproj" />
   </Folder>
 </Solution>

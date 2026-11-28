@@ -91,8 +91,8 @@ namespace NPDownloader.Worker
                     string oldVersion = Wire.Version4(Wire.Text(plan, "currentVersion"));
                     if (oldVersion != installed.Version || Version.Parse(version) <= Version.Parse(oldVersion))
                         throw new UpdateException("BASELINE_MISMATCH");
-                    var previous = ReleaseSource.Read(plan, "previousRelease", oldVersion);
-                    var target = ReleaseSource.Read(plan, "release", version);
+                    var previous = WorkerReleaseSource.Read(plan, "previousRelease", oldVersion);
+                    var target = WorkerReleaseSource.Read(plan, "release", version);
                     string cacheRoot = Path.Combine(root, "cache");
                     RetainDownloads(cacheRoot, previous.Hash, target.Hash);
                     var cache = new ReleaseCache(cacheRoot, verifier);

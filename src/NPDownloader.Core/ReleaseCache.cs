@@ -4,12 +4,9 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
-using NPDownloader.Core;
-
-namespace NPDownloader.Worker
+namespace NPDownloader.Core
 {
     internal sealed class ReleaseCache
     {
@@ -22,26 +19,59 @@ namespace NPDownloader.Worker
             _transport = transport ?? (() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false });
         }
 
-        internal async Task<string> PrepareAsync(ReleaseSource source, CancellationToken token)
+        internal string PackageDirectory(ReleaseSource source) => FileSafety.Member(_root, source.Hash);
+
+        internal Task<string> PrepareAsync(ReleaseSource source, CancellationToken token, IProgress<int> progress = null,
+            bool replaceInvalidCache = false) => PrepareCoreAsync(source.Version, source.Hash, replaceInvalidCache, token, async staging =>
         {
-            string final = Path.Combine(_root, source.Hash);
-            if (!Directory.Exists(final))
+            string archive = Path.Combine(staging, "download.zip");
+            await DownloadAsync(source, archive, token, progress).ConfigureAwait(false);
+            using (var file = File.OpenRead(archive))
+                Extract(file, staging, source.Bytes, token);
+            File.Delete(archive);
+        });
+
+        internal Task<string> PrepareBuiltInAsync(OfflineToolsRelease release, IProgress<int> progress, CancellationToken token) =>
+            PrepareCoreAsync(release.Version, release.Hash, true, token, async staging =>
+            {
+                using var directories = new WindowsFileLease(Path.GetDirectoryName(release.Path));
+                using var lease = WindowsFileLease.ProtectFile(release.Path);
+                using var file = new FileStream(release.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+                await VerifiedDownload.CopyAsync(file, Stream.Null, release.Bytes, release.Hash, progress, token).ConfigureAwait(false);
+                file.Position = 0;
+                Extract(file, staging, release.Bytes, token);
+            }, recheckArchive: true);
+
+        private async Task<string> PrepareCoreAsync(string version, string hash, bool replaceInvalidCache,
+            CancellationToken token, Func<string, Task> stage, bool recheckArchive = false)
+        {
+            string final = FileSafety.Member(_root, hash);
+            if (replaceInvalidCache && Directory.Exists(final))
+            {
+                try
+                {
+                    CheckVersion(final, version);
+                    if (!recheckArchive) return final;
+                }
+                catch (Exception error) when (error is UpdateException or FileNotFoundException or DirectoryNotFoundException)
+                { RemoveDownload(final); }
+            }
+            if (!Directory.Exists(final) || recheckArchive)
             {
                 string staging = Path.Combine(_root, "fetch-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(staging);
                 try
                 {
-                    string archive = Path.Combine(staging, "download.zip");
-                    await DownloadAsync(source, archive, token).ConfigureAwait(false);
-                    try { Extract(archive, staging, source.Bytes); }
+                    try { await stage(staging).ConfigureAwait(false); }
                     catch (InvalidDataException) { throw new UpdateException("INVALID_PACKAGE"); }
-                    File.Delete(archive);
-                    CheckVersion(staging, source.Version);
-                    Directory.Move(staging, final);
+                    CheckVersion(staging, version);
+                    token.ThrowIfCancellationRequested();
+                    try { Directory.Move(staging, final); }
+                    catch (IOException) when (Directory.Exists(final)) { }
                 }
                 finally { RemoveDownload(staging); }
             }
-            CheckVersion(final, source.Version);
+            CheckVersion(final, version);
             return final;
         }
 
@@ -51,7 +81,7 @@ namespace NPDownloader.Worker
                 if (verified.Version != version) throw new UpdateException("INVALID_PACKAGE");
         }
 
-        private async Task DownloadAsync(ReleaseSource source, string path, CancellationToken token)
+        private async Task DownloadAsync(ReleaseSource source, string path, CancellationToken token, IProgress<int> progress)
         {
             using (var client = new HttpClient(_transport()) { Timeout = Timeout.InfiniteTimeSpan })
             {
@@ -76,26 +106,9 @@ namespace NPDownloader.Worker
                         if (response.Content.Headers.ContentLength is long length && length != source.Bytes)
                             throw new UpdateException("INVALID_PACKAGE");
                         using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                        using (token.Register(stream.Dispose))
                         using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        using (var sha = SHA256.Create())
                         {
-                            var buffer = new byte[81920];
-                            long total = 0;
-                            int count;
-                            while (true)
-                            {
-                                try { count = await stream.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false); }
-                                catch (IOException) { throw new UpdateException("DOWNLOAD_FAILED"); }
-                                if (count == 0) break;
-                                if ((total += count) > source.Bytes) throw new UpdateException("INVALID_PACKAGE");
-                                sha.TransformBlock(buffer, 0, count, buffer, 0);
-                                await file.WriteAsync(buffer, 0, count, token).ConfigureAwait(false);
-                            }
-                            sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                            if (total < source.Bytes) throw new UpdateException("DOWNLOAD_FAILED");
-                            if (!string.Equals(BitConverter.ToString(sha.Hash).Replace("-", ""), source.Hash, StringComparison.OrdinalIgnoreCase))
-                                throw new UpdateException("INVALID_PACKAGE");
+                            await VerifiedDownload.CopyAsync(stream, file, source.Bytes, source.Hash, progress, token).ConfigureAwait(false);
                         }
                         return;
                     }
@@ -104,11 +117,16 @@ namespace NPDownloader.Worker
             throw new UpdateException("DOWNLOAD_FAILED");
         }
 
-        internal static void Extract(string archive, string directory, long archiveBytes)
+        internal static void Extract(string archive, string directory, long archiveBytes, CancellationToken token = default)
+        {
+            using var file = File.OpenRead(archive);
+            Extract(file, directory, archiveBytes, token);
+        }
+
+        internal static void Extract(Stream file, string directory, long archiveBytes, CancellationToken token = default)
         {
             // A release bundle contains one already-compressed installer and two small signature files.
-            using (var file = File.OpenRead(archive))
-            using (var zip = new ZipArchive(file, ZipArchiveMode.Read))
+            using (var zip = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true))
             {
                 var remaining = new Dictionary<string, long>(StringComparer.Ordinal)
                     { ["release.manifest"] = 2048, ["release.sig"] = 1024, ["setup.exe"] = Math.Min(4L << 30, archiveBytes + (16L << 20)) };
@@ -124,6 +142,7 @@ namespace NPDownloader.Worker
                         var buffer = new byte[81920]; int count; long stored = 0;
                         while ((count = input.Read(buffer, 0, buffer.Length)) > 0)
                         {
+                            token.ThrowIfCancellationRequested();
                             if ((stored += count) > entry.Length) throw new UpdateException("INVALID_PACKAGE");
                             output.Write(buffer, 0, count);
                         }
@@ -137,7 +156,7 @@ namespace NPDownloader.Worker
         {
             if (!Directory.Exists(directory)) return;
             foreach (var member in new[] { "download.zip", "release.manifest", "release.sig", "setup.exe" })
-                File.Delete(Path.Combine(directory, member));
+                File.Delete(FileSafety.Member(directory, member));
             Directory.Delete(directory);
         }
     }

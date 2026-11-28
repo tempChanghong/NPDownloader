@@ -1,0 +1,203 @@
+<UserControl x:Class="NPDownloader.App.SoftwareCenterView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:NPDownloader.App"
+             Background="#F4F7F5" Foreground="#1F2D27"
+             FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14"
+             UseLayoutRounding="True" SizeChanged="OnViewSizeChanged"
+             AutomationProperties.AutomationId="SoftwareCenterRoot">
+  <UserControl.Resources>
+    <SolidColorBrush x:Key="Muted">#52655A</SolidColorBrush>
+    <SolidColorBrush x:Key="CardBorder">#D7E3D9</SolidColorBrush>
+    <Style x:Key="TouchAction" TargetType="Button">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Padding" Value="16,9" />
+      <Setter Property="Background" Value="#FFFFFF" />
+      <Setter Property="BorderBrush" Value="#BCCFC3" />
+      <Setter Property="Foreground" Value="#233C31" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Face" CornerRadius="8" BorderThickness="{TemplateBinding BorderThickness}"
+                    BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#24845E" /></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#084D37" /><Setter TargetName="Face" Property="BorderThickness" Value="2" /></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.82" /></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value="0.52" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="TouchPrimary" TargetType="Button" BasedOn="{StaticResource TouchAction}">
+      <Setter Property="Background" Value="#17664C" />
+      <Setter Property="BorderBrush" Value="#17664C" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style x:Key="TouchDanger" TargetType="Button" BasedOn="{StaticResource TouchAction}">
+      <Setter Property="Background" Value="#B42318" />
+      <Setter Property="BorderBrush" Value="#B42318" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </UserControl.Resources>
+
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="24,14,24,24" MaxWidth="920">
+      <Grid Margin="0,0,0,12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+          <TextBlock x:Name="LastCheckText" Foreground="{StaticResource Muted}"
+                     Text="正在准备读取本机软件状态…" TextWrapping="Wrap"
+                     AutomationProperties.AutomationId="SoftwareCenterLastCheck" />
+          <TextBlock x:Name="CloudStatusText" Margin="0,3,0,0" Foreground="#7A4F01"
+                     TextWrapping="Wrap" Visibility="Collapsed"
+                     AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="SoftwareCenterCloudStatus" />
+        </StackPanel>
+        <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource TouchAction}"
+                Content="刷新状态" VerticalAlignment="Center" Click="RefreshClicked"
+                AutomationProperties.AutomationId="SoftwareCenterRefreshButton" />
+      </Grid>
+
+      <Border x:Name="SoftwareCard" Background="White" BorderBrush="{StaticResource CardBorder}"
+              BorderThickness="1" CornerRadius="10" Padding="18,14"
+              AutomationProperties.AutomationId="SoftwareCenterCard">
+        <StackPanel>
+          <Grid x:Name="CardHeaderGrid">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition x:Name="ActionColumn" Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel x:Name="InfoPanel" Grid.Row="0" Grid.Column="0" Margin="0,0,16,0">
+              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="NPEduTools" FontFamily="Segoe UI" FontSize="19" FontWeight="SemiBold"
+                           VerticalAlignment="Center" Margin="0,0,10,3" />
+                <Border Background="#E3EEE8" BorderBrush="#C8DDD2" BorderThickness="1" CornerRadius="12"
+                        Padding="9,2" VerticalAlignment="Center" Margin="0,0,0,3">
+                  <TextBlock Text="适用于班级一体机" Foreground="#17664C" FontSize="12" FontWeight="SemiBold"
+                             AutomationProperties.AutomationId="SoftwareCenterRoleBadge" />
+                </Border>
+              </WrapPanel>
+              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,0">
+                <Border x:Name="StatusBadgeBorder" Background="#E3EEE8" CornerRadius="6" Padding="8,2"
+                        VerticalAlignment="Center" Margin="0,0,8,3">
+                  <TextBlock x:Name="StatusBadgeText" Text="读取中" Foreground="#17664C" FontSize="12"
+                             FontWeight="SemiBold"
+                             AutomationProperties.AutomationId="SoftwareCenterStatusBadge" />
+                </Border>
+                <TextBlock x:Name="VersionLineText" VerticalAlignment="Center" Margin="0,0,0,3"
+                           Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="SoftwareCenterVersionLine" />
+              </WrapPanel>
+              <TextBlock x:Name="StatusSummaryText" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="21"
+                         AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="SoftwareCenterStatusSummary" />
+              <Border x:Name="CatalogNoticeBorder" Background="Transparent" BorderThickness="0"
+                      Padding="0" Margin="0,4,0,0" Visibility="Collapsed">
+                <TextBlock x:Name="CatalogNoticeText" Foreground="{StaticResource Muted}" FontSize="13"
+                           TextWrapping="Wrap" LineHeight="19"
+                           AutomationProperties.AutomationId="SoftwareCenterCatalogNotice" />
+              </Border>
+            </StackPanel>
+
+            <WrapPanel x:Name="ActionPanel" Grid.Row="0" Grid.Column="1" Orientation="Horizontal"
+                       VerticalAlignment="Center" HorizontalAlignment="Right">
+              <Button x:Name="InstallBuiltInButton" Style="{StaticResource TouchAction}" Content="安装内置版"
+                      Margin="0,0,8,6" Click="InstallBuiltInClicked" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="SoftwareCenterInstallBuiltInButton" />
+              <Button x:Name="PrimaryActionButton" Style="{StaticResource TouchPrimary}" Content="下载并安装"
+                      Margin="0,0,8,6" Click="PrimaryActionClicked" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="SoftwareCenterPrimaryButton" />
+              <Button x:Name="OpenButton" Style="{StaticResource TouchAction}" Content="打开软件"
+                      Margin="0,0,8,6" Click="OpenClicked" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="SoftwareCenterOpenButton" />
+              <Button x:Name="DownloadOnlyButton" Style="{StaticResource TouchAction}" Content="仅下载安装包"
+                      Margin="0,0,8,6" Click="DownloadOnlyClicked" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="SoftwareCenterDownloadOnlyButton" />
+              <Button x:Name="MoreActionsButton" Style="{StaticResource TouchAction}" Content="更多"
+                      Margin="0,0,0,6" Click="MoreActionsClicked" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="SoftwareCenterMoreActionsButton">
+                <Button.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="卸载 NPEduTools" MinHeight="44" Click="UninstallClicked"
+                              AutomationProperties.AutomationId="SoftwareCenterUninstallButton" />
+                  </ContextMenu>
+                </Button.ContextMenu>
+              </Button>
+            </WrapPanel>
+          </Grid>
+
+          <Border x:Name="BlockNoticeBorder" Background="#FFF7E6" BorderBrush="#F2D29B" BorderThickness="1"
+                  CornerRadius="8" Padding="12,8" Margin="0,10,0,0" Visibility="Collapsed">
+            <TextBlock x:Name="BlockNoticeText" Foreground="#7A4F01" TextWrapping="Wrap" LineHeight="20"
+                       AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.AutomationId="SoftwareCenterBlockNotice" />
+          </Border>
+
+          <Border x:Name="ProgressPanel" Background="#F4F7F5" BorderBrush="#D7E3D9" BorderThickness="1"
+                  CornerRadius="8" Padding="12,10" Margin="0,10,0,0" Visibility="Collapsed"
+                  AutomationProperties.AutomationId="SoftwareCenterProgressPanel">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                <TextBlock x:Name="ProgressText" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite"
+                           AutomationProperties.AutomationId="SoftwareCenterProgressText" />
+                <ProgressBar x:Name="OperationProgressBar" Height="8" Minimum="0" Maximum="100" Margin="0,7,0,0"
+                             Foreground="#17664C" Background="#DDE8E0" BorderThickness="0"
+                             AutomationProperties.AutomationId="SoftwareCenterProgressBar" />
+              </StackPanel>
+              <Button x:Name="CancelDownloadButton" Grid.Column="1" Style="{StaticResource TouchAction}"
+                      Content="取消下载" VerticalAlignment="Center" Visibility="Collapsed"
+                      Click="CancelDownloadClicked"
+                      AutomationProperties.AutomationId="SoftwareCenterCancelDownloadButton" />
+            </Grid>
+          </Border>
+
+          <Border x:Name="UninstallConfirmPanel" Background="#FEF3F2" BorderBrush="#F5C2C0" BorderThickness="1"
+                  CornerRadius="8" Padding="12,10" Margin="0,10,0,0" Visibility="Collapsed"
+                  AutomationProperties.AutomationId="SoftwareCenterUninstallConfirmPanel">
+            <StackPanel>
+              <TextBlock x:Name="UninstallConfirmText" Foreground="#7A271A" TextWrapping="Wrap" LineHeight="20" />
+              <WrapPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <Button x:Name="ConfirmUninstallButton" Style="{StaticResource TouchDanger}" Content="确认卸载"
+                        Margin="0,0,10,0" Click="ConfirmUninstallClicked"
+                        AutomationProperties.AutomationId="SoftwareCenterConfirmUninstallButton" />
+                <Button x:Name="CancelUninstallButton" Style="{StaticResource TouchAction}" Content="取消"
+                        Click="CancelUninstallClicked"
+                        AutomationProperties.AutomationId="SoftwareCenterCancelUninstallButton" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+
+          <TextBlock x:Name="FeedbackText" Margin="0,10,0,0" Foreground="{StaticResource Muted}"
+                     TextWrapping="Wrap" LineHeight="20" Visibility="Collapsed"
+                     AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="SoftwareCenterFeedback" />
+        </StackPanel>
+      </Border>
+
+      <local:ConsoleDownloadCard x:Name="ConsoleCard" Margin="0,12,0,0" />
+      <local:SchoolAccessPresetCard x:Name="SchoolPresetCard" Margin="0,12,0,0" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

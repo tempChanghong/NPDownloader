@@ -5,5 +5,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/NPDownloader.Core/NPDownloader.Core.csproj" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Net.Http" />
   </ItemGroup>
 </Project>

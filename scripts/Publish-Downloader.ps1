@@ -2,12 +2,25 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][System.Security.Cryptography.X509Certificates.X509Certificate2]$PublisherCertificate,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$SoftwareCatalogUri,
+    [string]$ConsoleReleaseManifestUri
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw 'Choose a new output directory for this build.' }
+$catalog = $null
+if ($SoftwareCatalogUri -and (![uri]::TryCreate($SoftwareCatalogUri, [UriKind]::Absolute, [ref]$catalog) -or
+    $catalog.Scheme -ne 'https' -or $catalog.UserInfo -or $catalog.Query -or $catalog.Fragment)) {
+    throw 'SoftwareCatalogUri must be a fixed HTTPS URL without credentials, query or fragment.'
+}
+$consoleManifest = $null
+if ($ConsoleReleaseManifestUri -and (![uri]::TryCreate($ConsoleReleaseManifestUri, [UriKind]::Absolute, [ref]$consoleManifest) -or
+    $consoleManifest.Scheme -ne 'https' -or $consoleManifest.UserInfo -or $consoleManifest.Query -or $consoleManifest.Fragment -or
+    $ConsoleReleaseManifestUri.Length -gt 2048 -or [IO.Path]::GetFileName($consoleManifest.AbsolutePath) -cne 'console-release.json')) {
+    throw 'ConsoleReleaseManifestUri must point to a fixed HTTPS console-release.json without credentials, query or fragment.'
+}
 $publicKey = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($PublisherCertificate)
 if (!$publicKey -or $publicKey.KeySize -lt 3072 -or $publicKey.KeySize -gt 8192 -or
     [Convert]::ToBase64String($publicKey.ExportParameters($false).Exponent) -cne 'AQAB') { throw 'Expected a 3072–8192 bit release RSA certificate with exponent 65537.' }
@@ -20,7 +33,7 @@ try {
     # Rebuild the worker so the published binary always embeds this publisher.
     & dotnet build (Join-Path $repo 'src/NPDownloader.Worker/NPDownloader.Worker.csproj') -c Release -t:Rebuild --artifacts-path (Join-Path $build 'intermediate') "-p:ReleasePublicKeyFile=$keyPath" -o (Join-Path $build 'worker')
     if ($LASTEXITCODE -ne 0) { throw 'Worker build failed.' }
-    & dotnet build (Join-Path $repo 'src/NPDownloader.App/NPDownloader.App.csproj') -c Release --artifacts-path (Join-Path $build 'intermediate') -o (Join-Path $build 'ui')
+    & dotnet build (Join-Path $repo 'src/NPDownloader.App/NPDownloader.App.csproj') -c Release -t:Rebuild --artifacts-path (Join-Path $build 'intermediate') "-p:ReleasePublicKeyFile=$keyPath" -o (Join-Path $build 'ui')
     if ($LASTEXITCODE -ne 0) { throw 'Downloader UI build failed.' }
     $null = [IO.Directory]::CreateDirectory($output)
     foreach ($name in @('NPDownloader.Worker.exe','NPDownloader.Worker.exe.config','NPDownloader.Core.dll')) {
@@ -28,6 +41,17 @@ try {
     }
     foreach ($name in @('NPDownloader.exe','NPDownloader.exe.config')) {
         Copy-Item -LiteralPath (Join-Path $build "ui/$name") -Destination $output -ErrorAction Stop
+    }
+    if ($catalog -or $consoleManifest) {
+        $configPath = Join-Path $output 'NPDownloader.exe.config'
+        $config = [xml](Get-Content -LiteralPath $configPath -Raw)
+        foreach ($entry in @{LocalSoftwareCatalogUri=$catalog; ConsoleReleaseManifestUri=$consoleManifest}.GetEnumerator()) {
+            if (!$entry.Value) { continue }
+            $setting = $config.SelectSingleNode("/configuration/appSettings/add[@key='$($entry.Key)']")
+            if (!$setting) { throw "Application configuration missing $($entry.Key)." }
+            $setting.SetAttribute('value', $entry.Value.AbsoluteUri)
+        }
+        $config.Save($configPath)
     }
     Write-Output $output
 } finally { $publicKey.Dispose() }

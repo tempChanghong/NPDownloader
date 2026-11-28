@@ -219,7 +219,7 @@ namespace NPDownloader.Worker.Checks
             using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(archive)).Replace("-", "").ToLowerInvariant();
             var fields = Wire.Json().Deserialize<System.Collections.Generic.Dictionary<string,object>>(Wire.Json().Serialize(
                 new { release = new { version = Target, url = "https://school.example.test/update", sha256 = hash, sizeBytes = archive.Length } }));
-            var source = ReleaseSource.Read(fields, "release", Target);
+            var source = WorkerReleaseSource.Read(fields, "release", Target);
             foreach (var mode in new[] { "ok", "tamper", "redirect", "truncated" })
             {
                 string cache = Directory.CreateDirectory(Path.Combine(root, "download-" + mode)).FullName;

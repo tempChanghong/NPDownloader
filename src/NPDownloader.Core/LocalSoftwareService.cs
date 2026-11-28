@@ -1,0 +1,283 @@
+#nullable enable
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace NPDownloader.Core
+{
+    public sealed class LocalRelease
+    {
+        internal LocalRelease(ReleaseSource source) => Source = source;
+        internal ReleaseSource Source { get; }
+        public string Version => Source.Version;
+        public long SizeBytes => Source.Bytes;
+    }
+
+    public sealed class LocalSoftwareSnapshot
+    {
+        internal LocalSoftwareSnapshot(LocalInstallation local, LocalRelease? latest, bool packageReady, string? catalogProblem)
+        {
+            InstallationState = local.State;
+            InstalledVersion = local.Installation?.Version;
+            Latest = latest;
+            PackageReady = packageReady;
+            BlockReason = local.BlockReason;
+            CatalogProblem = catalogProblem;
+        }
+
+        public string InstallationState { get; }
+        public string? InstalledVersion { get; }
+        public LocalRelease? Latest { get; }
+        public bool HasUpdate => InstalledVersion is { } installed && Latest is { } latest && Version.Parse(latest.Version) > Version.Parse(installed);
+        public bool PackageReady { get; }
+        public string? BlockReason { get; }
+        public string? CatalogProblem { get; }
+    }
+
+    public sealed class LocalSoftwareResult
+    {
+        internal LocalSoftwareResult(string message, bool succeeded = false, string? savedPath = null)
+        { Message = message; Succeeded = succeeded; SavedPath = savedPath; }
+        public string Message { get; }
+        public bool Succeeded { get; }
+        public string? SavedPath { get; }
+    }
+
+    public sealed class LocalSoftwareService
+    {
+        private readonly LocalSoftwareCatalog? _catalog;
+        private readonly OfflineToolsRelease? _builtIn;
+        private readonly PackageVerifier? _verifier;
+        private readonly ReleaseCache? _cache;
+        private readonly ILocalSoftwarePlatform _platform;
+        private readonly string? _configurationProblem;
+        private readonly SemaphoreSlim _operation = new(1, 1);
+
+        public LocalSoftwareService(string? catalogUri, string? publicKey, string cacheRoot)
+            : this(catalogUri, publicKey, cacheRoot, new WindowsLocalSoftware(), CreateTransport,
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bundled")) { }
+
+        internal LocalSoftwareService(string? catalogUri, string? publicKey, string cacheRoot,
+            ILocalSoftwarePlatform platform, Func<HttpMessageHandler> transport, string? bundleRoot = null)
+        {
+            _platform = platform;
+            if (string.IsNullOrWhiteSpace(publicKey))
+            { _configurationProblem = "此版本未配置可信发布者，暂不能下载安装包。"; return; }
+            try
+            {
+                _verifier = new PackageVerifier(publicKey);
+                _cache = new ReleaseCache(FileSafety.DirectoryPath(cacheRoot), _verifier, transport);
+                _builtIn = OfflineToolsRelease.Read(bundleRoot);
+            }
+            catch (Exception error) when (WindowsLocalSoftware.IsMachineError(error))
+            { _configurationProblem = "无法使用本机下载目录或可信发布者配置。"; return; }
+            if (string.IsNullOrWhiteSpace(catalogUri))
+            { _configurationProblem = "尚未配置云端软件目录。"; return; }
+            if (!Uri.TryCreate(catalogUri, UriKind.Absolute, out var address) || !ReleaseSource.AllowedUrl(address) ||
+                !string.IsNullOrEmpty(address.Query))
+            { _configurationProblem = "软件目录地址无效。请核对安装包的 HTTPS 目录设置。"; return; }
+            _catalog = new LocalSoftwareCatalog(address, transport);
+        }
+
+        public string? BuiltInVersion => _builtIn?.Version;
+
+        public Task<LocalSoftwareResult> InstallBuiltInAsync(IProgress<int> progress, CancellationToken token) =>
+            RunAsync(async () =>
+            {
+                if (_builtIn is not { } release || _cache is null)
+                    throw new UpdateException("INVALID_PACKAGE");
+                var before = RequireExpected(null, checkBlocked: true);
+                var folder = await Task.Run(() => _cache.PrepareBuiltInAsync(release, progress, token), token).ConfigureAwait(false);
+                return await InstallPreparedAsync(release.Version, before, folder, token).ConfigureAwait(false);
+            }, token);
+
+        private static HttpMessageHandler CreateTransport() =>
+            new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false };
+
+        public async Task<LocalSoftwareSnapshot> ReadAsync(CancellationToken token, IProgress<LocalSoftwareSnapshot>? localReady = null)
+        {
+            var local = await Task.Run(_platform.Inspect, token).ConfigureAwait(false);
+            if (_catalog is null) return new(local, null, false, _configurationProblem);
+            localReady?.Report(new(local, null, false, null));
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(6));
+            try
+            {
+                var latest = await _catalog.LatestAsync(deadline.Token).ConfigureAwait(false);
+                if (latest is null) return new(local, null, false, "软件目录暂无可下载版本。");
+                bool ready = await Task.Run(() => IsCached(latest), token).ConfigureAwait(false);
+                return new(local, latest, ready, null);
+            }
+            catch (Exception error) when (IsServiceError(error))
+            {
+                token.ThrowIfCancellationRequested();
+                return new(local, null, false, "未能读取软件目录。请检查网络后刷新。");
+            }
+        }
+
+        public Task<LocalSoftwareResult> DownloadAsync(LocalRelease release, string? savePath,
+            IProgress<int> progress, CancellationToken token) => RunAsync(async () =>
+        {
+            var folder = await PrepareAsync(release, progress, token).ConfigureAwait(false);
+            if (savePath is null) return new("安装包已下载并验签，尚未安装。", true);
+            using var verified = Verify(release.Version, folder);
+            await Task.Run(() => Export(verified, savePath, token), token).ConfigureAwait(false);
+            return new("安装包已保存并验签，尚未启动安装。", true, savePath);
+        }, token);
+
+        public Task<LocalSoftwareResult> InstallAsync(LocalRelease release, string? expectedInstalledVersion,
+            IProgress<int> progress, CancellationToken token) => RunAsync(async () =>
+        {
+            var before = RequireExpected(expectedInstalledVersion, checkBlocked: true);
+            if (before is not null && Version.Parse(release.Version) <= Version.Parse(before.Version))
+                throw new UpdateException("VERSION_NOT_NEWER");
+            var folder = await PrepareAsync(release, progress, token).ConfigureAwait(false);
+            return await InstallPreparedAsync(release.Version, before, folder, token).ConfigureAwait(false);
+        }, token);
+
+        private Task<LocalSoftwareResult> InstallPreparedAsync(string version, InnoInstallation? before, string folder,
+            CancellationToken token) => Task.Run(() =>
+        {
+            using var directories = new WindowsFileLease(folder);
+            string installer = FileSafety.Member(folder, "setup.exe");
+            using var file = WindowsFileLease.ProtectFile(installer);
+            WindowsFileLease.MarkInternetDownload(installer);
+            using var verified = Verify(version, folder);
+            var live = _platform.Inspect();
+            if (!WindowsLocalSoftware.SameInstallation(live, before) || live.BlockReason is not null)
+                throw new UpdateException(live.BlockReason is null ? "INSTALLATION_CHANGED" : "IN_USE");
+            token.ThrowIfCancellationRequested();
+            int exit = _platform.Install(verified.InstallerPath, before);
+            var after = _platform.Inspect();
+            if (exit != 0) return Incomplete(exit, "安装");
+            var saved = after.Installation;
+            if (saved is null || after.State != "INSTALLED" ||
+                (before is not null && !FileSafety.SamePath(before.Root, saved.Root)) || !_verifier!.VerifyInstalled(saved, verified))
+                throw new UpdateException("INSTALL_UNCONFIRMED");
+            return new LocalSoftwareResult($"已{(before is null ? "安装" : "更新到")} {version}。已核对本机安装文件。", true);
+        }, token);
+
+        public Task<LocalSoftwareResult> UninstallAsync(string expectedInstalledVersion, CancellationToken token) =>
+            RunAsync(() => Task.Run(() =>
+            {
+                var installed = RequireExpected(expectedInstalledVersion, checkBlocked: true)!;
+                token.ThrowIfCancellationRequested();
+                int exit = _platform.Uninstall(installed);
+                if (exit != 0) return Incomplete(exit, "卸载");
+                if (_platform.Inspect().State != "NOT_INSTALLED") throw new UpdateException("UNINSTALL_UNCONFIRMED");
+                return new LocalSoftwareResult("已卸载 NPEduTools。已核对 Windows 安装登记。", true);
+            }, token), token);
+
+        public LocalSoftwareResult OpenInstalled(string expectedInstalledVersion)
+        {
+            try
+            {
+                _platform.Open(RequireExpected(expectedInstalledVersion, checkBlocked: false)!);
+                return new("已请求打开 NPEduTools。", true);
+            }
+            catch (Exception error) when (IsServiceError(error)) { return new(Message(error)); }
+        }
+
+        private async Task<LocalSoftwareResult> RunAsync(Func<Task<LocalSoftwareResult>> run, CancellationToken token)
+        {
+            if (!await _operation.WaitAsync(0, token).ConfigureAwait(false)) return new("已有本机操作在进行。");
+            try { return await run().ConfigureAwait(false); }
+            catch (Exception error) when (IsServiceError(error))
+            {
+                if (token.IsCancellationRequested) return new("已取消，未继续操作。");
+                return new(Message(error));
+            }
+            finally { _operation.Release(); }
+        }
+
+        private InnoInstallation? RequireExpected(string? version, bool checkBlocked)
+        {
+            var state = _platform.Inspect();
+            if (state.State == "UNKNOWN") throw new UpdateException("INSTALLATION_UNSUPPORTED");
+            if (state.Installation?.Version != version) throw new UpdateException("INSTALLATION_CHANGED");
+            if (checkBlocked && state.BlockReason is not null) throw new UpdateException("IN_USE");
+            return state.Installation;
+        }
+
+        private Task<string> PrepareAsync(LocalRelease release, IProgress<int> progress, CancellationToken token)
+        {
+            if (_cache is null) throw new UpdateException("UNTRUSTED_PACKAGE");
+            return Task.Run(async () =>
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromMinutes(15));
+                return await _cache.PrepareAsync(release.Source, deadline.Token, progress, replaceInvalidCache: true).ConfigureAwait(false);
+            }, token);
+        }
+
+        private VerifiedRelease Verify(string version, string folder)
+        {
+            var verified = _verifier!.Verify(folder);
+            if (verified.Version == version) return verified;
+            verified.Dispose();
+            throw new UpdateException("INVALID_PACKAGE");
+        }
+
+        private bool IsCached(LocalRelease release)
+        {
+            try
+            {
+                string directory = _cache!.PackageDirectory(release.Source);
+                if (!Directory.Exists(directory)) return false;
+                using var verified = Verify(release.Version, directory);
+                return true;
+            }
+            catch (Exception error) when (IsServiceError(error)) { return false; }
+        }
+
+        private static void Export(VerifiedRelease verified, string destination, CancellationToken token)
+        {
+            string path = Path.GetFullPath(destination);
+            string directory = Path.GetDirectoryName(path) ?? throw new UpdateException("INVALID_PATH");
+            using var directories = new WindowsFileLease(directory);
+            path = FileSafety.Member(directory, Path.GetFileName(path));
+            if (!string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase) || File.Exists(path))
+                throw new UpdateException("DESTINATION_EXISTS");
+            string temporary = FileSafety.Member(directory, ".npdownload-" + Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    verified.CopyInstaller(stream);
+                    stream.Flush(true);
+                }
+                token.ThrowIfCancellationRequested();
+                WindowsFileLease.MarkInternetDownload(temporary);
+                File.Move(temporary, path);
+            }
+            finally { File.Delete(temporary); }
+        }
+
+        private static LocalSoftwareResult Incomplete(int exit, string action) => exit is 2 or 5
+            ? new($"本次{action}未完成。请查看刷新后的本机状态。")
+            : new($"{action}程序返回 {exit}，未确认操作完成。请核对安装程序提示。");
+
+        private static bool IsServiceError(Exception error) => WindowsLocalSoftware.IsMachineError(error) ||
+            error is HttpRequestException or OperationCanceledException or System.Net.WebException or CryptographicException;
+
+        private static string Message(Exception error) => error switch
+        {
+            Win32Exception { NativeErrorCode: 1223 } => "已取消 Windows 确认，本次操作未开始。",
+            UpdateException { Code: "INVALID_PACKAGE" or "UNTRUSTED_PACKAGE" } => "安装包校验失败，未启动安装。请检查软件来源并重试。",
+            UpdateException { Code: "IN_USE" } => "本机有正在运行或等待核对的操作，请查看刷新后的提示再重试。",
+            UpdateException { Code: "INSTALLATION_CHANGED" or "INSTALLATION_UNSUPPORTED" or "VERSION_NOT_NEWER" } =>
+                "本机安装状态或版本已变化，请刷新核对后再操作。",
+            UpdateException { Code: "INSTALL_UNCONFIRMED" or "UNINSTALL_UNCONFIRMED" or "OPERATION_UNCONFIRMED" } =>
+                "无法确认操作已完成。请核对本机版本和 Windows 安装登记。",
+            UpdateException { Code: "DESTINATION_EXISTS" } => "目标位置已有文件或不是 EXE 路径。请另选文件名。",
+            UpdateException { Code: "UNSAFE_LOCATION" or "INVALID_PATH" } => "无法核实本机文件位置，本次操作已停止。",
+            UpdateException { Code: "DOWNLOAD_FAILED" } or HttpRequestException or OperationCanceledException or System.Net.WebException =>
+                "下载未完成。请检查网络后重试。",
+            _ => "操作未完成。请核对本机权限、文件和安装程序提示。"
+        };
+    }
+}

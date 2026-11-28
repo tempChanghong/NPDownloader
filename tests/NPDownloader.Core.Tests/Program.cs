@@ -7,7 +7,7 @@ using System.Text;
 using System.Web.Script.Serialization;
 using NPDownloader.Core;
 
-internal static class Program
+internal static partial class Program
 {
     private const string Old = "1.1.10.0", New = "1.1.11.0";
     private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
@@ -101,7 +101,31 @@ internal static class Program
                 File.ReadAllText(Path.Combine(Dir, "school-pairing")) == "outside persistent school state", "touched classroom data");
         }
     }
-    private static int Main()
+    private static int Main(string[] args)
+    {
+        try
+        {
+            if (args.Length == 5 && args[0] == "--console-download-https")
+                return VerifyConsoleDownloadHttps(args[1], args[2], args[3], args[4]).GetAwaiter().GetResult();
+            if (args.Length == 4 && args[0] == "--offline-real-payload")
+                return VerifyRealOfflinePayloadAsync(args[1], args[2], args[3]).GetAwaiter().GetResult();
+            if (args.Length == 2 && args[0] == "--check-console-school-preset")
+            {
+                var preset = SchoolAccessPreset.Read(args[1]);
+                Check(preset.SchoolName == "联验学校" && preset.SchoolCode == "SCHOOL-B" && new Uri(preset.BackendUrl).IsLoopback,
+                    "Console export did not round-trip into the actual NPDownloader reader");
+                Console.WriteLine("PASS real Console-generated UTF-8 file was imported by NPDownloader.");
+                return 0;
+            }
+            return Run();
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.GetType().Name + ": " + error.Message);
+            return 1;
+        }
+    }
+    private static int Run()
     {
         string home = Path.Combine(Path.GetTempPath(), "NPDownloader-Core-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(home);
@@ -114,6 +138,9 @@ internal static class Program
                 var old = new Release(Path.Combine(home, "old"), Old, key, false);
                 var next = new Release(Path.Combine(home, "next"), New, key, true);
                 var foreign = new Release(Path.Combine(home, "foreign"), New, other, true);
+                VerifyLocalSoftwareAsync(home, key.ToXmlString(false), old, next, foreign).GetAwaiter().GetResult();
+                VerifyOfflineCombinationAsync(home, key.ToXmlString(false), old, next, foreign).GetAwaiter().GetResult();
+                VerifySchoolAccessPreset(home);
                 Reject(() => verifier.Verify(foreign.Folder).Dispose(), "accepted foreign key");
                 using (var trusted = verifier.Verify(old.Folder))
                     Reject(() => File.OpenWrite(trusted.InstallerPath).Dispose(), "verified executable was mutable");

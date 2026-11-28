@@ -1,4 +1,4 @@
-#if VER < EncodeVer(7, 1, 0)
+﻿#if VER < EncodeVer(7, 1, 0)
   #error Inno Setup 7.1.0 or newer is required
 #endif
 #ifndef PayloadRoot
@@ -63,7 +63,11 @@ WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
 OutputDir={#OutputRoot}
+#ifdef OfflineCombo
+OutputBaseFilename=NPDownloader-{#SetupVersion}-win-x64-offline-setup
+#else
 OutputBaseFilename=NPDownloader-{#SetupVersion}-win-x64-setup
+#endif
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
@@ -95,6 +99,13 @@ Source: "{#PayloadRoot}\NPDownloader.Worker.exe.config"; DestDir: "{app}"; Flags
 Source: "{#PayloadRoot}\NPDownloader.exe.config"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "{#PayloadRoot}\NPDownloader.Worker.exe"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "{#PayloadRoot}\NPDownloader.exe"; DestDir: "{app}"; Flags: onlyifdoesntexist
+
+#ifdef OfflineCombo
+Source: "{#PayloadRoot}\bundled\NPEduTools.npupdate.zip"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist nocompression
+Source: "{#PayloadRoot}\bundled\NPEduConsole.zip"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist nocompression
+Source: "{#PayloadRoot}\bundled\tools-release.json"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist
+Source: "{#PayloadRoot}\bundled\console-release.json"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist
+#endif
 
 [Icons]
 #ifdef InstallerTestId
