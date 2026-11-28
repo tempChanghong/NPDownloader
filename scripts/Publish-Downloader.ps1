@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][System.Security.Cryptography.X509Certificates.X509Certificate2]$PublisherCertificate,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$SoftwareCatalogUri,
-    [string]$ConsoleReleaseManifestUri
+    [string]$ConsoleReleaseManifestUri,
+    [ValidatePattern('\A[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\z')][string]$Version
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -29,11 +30,12 @@ $null = [IO.Directory]::CreateDirectory($build)
 try {
     $keyPath = Join-Path $build 'publisher.xml'
     [IO.File]::WriteAllText($keyPath,$publicKey.ToXmlString($false),[Text.UTF8Encoding]::new($false))
+    [string[]]$versionArguments = @(if ($Version) { "-p:Version=$Version" })
     # A different file path alone does not invalidate all incremental resource outputs.
     # Rebuild the worker so the published binary always embeds this publisher.
-    & dotnet build (Join-Path $repo 'src/NPDownloader.Worker/NPDownloader.Worker.csproj') -c Release -t:Rebuild --artifacts-path (Join-Path $build 'intermediate') "-p:ReleasePublicKeyFile=$keyPath" -o (Join-Path $build 'worker')
+    & dotnet build (Join-Path $repo 'src/NPDownloader.Worker/NPDownloader.Worker.csproj') -c Release -t:Rebuild --artifacts-path (Join-Path $build 'intermediate') "-p:ReleasePublicKeyFile=$keyPath" @versionArguments -o (Join-Path $build 'worker')
     if ($LASTEXITCODE -ne 0) { throw 'Worker build failed.' }
-    & dotnet build (Join-Path $repo 'src/NPDownloader.App/NPDownloader.App.csproj') -c Release -t:Rebuild --artifacts-path (Join-Path $build 'intermediate') "-p:ReleasePublicKeyFile=$keyPath" -o (Join-Path $build 'ui')
+    & dotnet build (Join-Path $repo 'src/NPDownloader.App/NPDownloader.App.csproj') -c Release -t:Rebuild --artifacts-path (Join-Path $build 'intermediate') "-p:ReleasePublicKeyFile=$keyPath" @versionArguments -o (Join-Path $build 'ui')
     if ($LASTEXITCODE -ne 0) { throw 'Downloader UI build failed.' }
     $null = [IO.Directory]::CreateDirectory($output)
     foreach ($name in @('NPDownloader.Worker.exe','NPDownloader.Worker.exe.config','NPDownloader.Core.dll')) {

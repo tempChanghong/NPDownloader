@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,6 +33,7 @@ namespace NPDownloader.Worker
 
         private static int Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--prepare-downloader-upgrade") return PrepareDownloaderUpgrade();
             bool recovery = args.Length == 1 && args[0] == "--recover";
             try
             {
@@ -47,6 +49,37 @@ namespace NPDownloader.Worker
                         e is IOException || e is UnauthorizedAccessException ? "STORAGE_UNAVAILABLE" : "UPDATER_UNAVAILABLE";
                     try { Reply("failed", reason); } catch (IOException) { }
                 }
+                return 1;
+            }
+        }
+
+        private static int PrepareDownloaderUpgrade()
+        {
+            try
+            {
+                if (!Environment.Is64BitProcess ||
+                    !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) return 1;
+                Machine.RequireProtected(Machine.Home);
+                foreach (var name in new[] { "NPDownloader.exe", "NPDownloader.Worker.exe", "NPDownloader.Core.dll",
+                    "NPDownloader.exe.config", "NPDownloader.Worker.exe.config" })
+                    if (!WindowsInstallAccess.IsProtectedFile(Path.Combine(Machine.Home, name))) return 1;
+
+                using (var currentKey = Assembly.ReflectionOnlyLoadFrom(Path.Combine(Machine.Home, "NPDownloader.Worker.exe"))
+                    .GetManifestResourceStream("NPDownloader.Publisher.xml"))
+                using (var incomingKey = Assembly.GetExecutingAssembly().GetManifestResourceStream("NPDownloader.Publisher.xml"))
+                {
+                    if (currentKey == null || incomingKey == null) return 1;
+                    using (var current = new StreamReader(currentKey))
+                    using (var incoming = new StreamReader(incomingKey))
+                        if (!string.Equals(current.ReadToEnd(), incoming.ReadToEnd(), StringComparison.Ordinal)) return 1;
+                }
+
+                // The installer will take the deployed worker's lock, including on first use.
+                Machine.StateRoot();
+                return 0;
+            }
+            catch (Exception error) when (!(error is OutOfMemoryException))
+            {
                 return 1;
             }
         }

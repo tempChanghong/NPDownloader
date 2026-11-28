@@ -39,6 +39,23 @@ NPDownloader 安装在教室端 Windows 大屏上，与本机 NPEduTools 同机�
 ./scripts/New-PilotCatalog.ps1 -BaselineBundle $baselineZip -TargetBundle $targetZip -PublisherCertificate $publisher -BaseUri $releaseBaseUri -OutputFile ./dist/updates.json
 ```
 
+
+## NPDownloader 自身离线升级
+
+首装 EXE 用于新机器。已登记的 Windows x64 安装使用独立的
+`NPDownloader-<四段版本>-win-x64-upgrade.exe`。退出 NPDownloader，再从本机或 U 盘运行升级 EXE。Windows 会照常要求管理员授权。升级沿用原来的 Inno AppId、安装目录及卸载入口，更新主程序、Worker 和 Core。配置、个人用途、学校预设、内置软件和学校维护记录按原字节保留。
+
+按下面的方式构建。使用与已安装版本相同的更新包验证证书，并在发行机器上用受 Windows 信任的代码签名证书签署整个升级 EXE。新版本必须使用四段 Windows 版本号。脚本在验签通过后才输出 EXE、SHA-256 和构建记录。
+
+```powershell
+./scripts/New-DownloaderUpgrade.ps1 -Version $version -PublisherCertificate $packagePublisher `
+    -CodeSigningCertificate $windowsCodeSigner -IsccPath $iscc -OutputDirectory ./dist/downloader-upgrade
+```
+
+遇到运行中的升级 Worker、维护锁占用或未处理的维护记录，先完成原维护再重试。升级器在改文件前保存本次原版本、目标版本和文件校验值。中断后可重开同一个升级 EXE，核对原版本完好、目标已应用或仍需核对。只有该包和记录匹配且本机各文件都可核实为原版或目标版时，才提供继续原操作的确认。遇到未知文件，保留现状和原安装日志，交管理员核对。
+
+给隔离测试或支持人员使用的 `/VERIFYUPGRADE=1` 只核对并退出。配合 `/LOG=文件` 可读到 `APPLIED`、`ORIGINAL_INTACT`、`NEEDS_REVIEW` 或 `NO_RECORD`。进入安装前核对并退出会沿用 Inno 的退出码 1，请以核对结果为准。
+
 ## 开发验证
 
 用 Visual Studio 2026 打开 [NPDownloader.slnx](NPDownloader.slnx)，选 **Debug** 和 **NPDownloader · 离线界面**，按 **F5**。使用「.NET 桌面开发」工作负载及 .NET Framework 4.8 目标包。界面在标准 Windows 用户下运行，适合在 `MainWindow`、`SoftwareCenterView` 或 `ConsoleDownloadCard` 下断点。用途选择保存在 App 的 Debug 输出目录下的 `vs-profile`；清理该目录可重现首次启动。
