@@ -1,0 +1,66 @@
+<UserControl x:Class="NPDownloader.App.ProductFeatureHeader"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Hero" SnapsToDevicePixels="True" UseLayoutRounding="True">
+  <Grid MinHeight="140" ClipToBounds="True">
+    <Border x:Name="SurfaceMask" CornerRadius="8,8,0,0" Background="{Binding SurfaceBrush, ElementName=Hero}" />
+    <Grid>
+      <Grid.OpacityMask>
+        <VisualBrush Visual="{Binding ElementName=SurfaceMask}" />
+      </Grid.OpacityMask>
+      <Border IsHitTestVisible="False">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#10FFFFFF" Offset="0" />
+            <GradientStop Color="#00000000" Offset="0.45" />
+            <GradientStop Color="#1C000000" Offset="1" />
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+
+      <Viewbox Width="300" HorizontalAlignment="Right" VerticalAlignment="Stretch" Stretch="Fill" IsHitTestVisible="False">
+        <Canvas Width="320" Height="152">
+          <Polygon Points="108,0 320,0 320,152 64,152" Fill="{Binding FacetBrush, ElementName=Hero}" Opacity="0.82" />
+          <Polygon Points="154,0 284,0 246,152 116,152" Fill="{Binding LightBrush, ElementName=Hero}" Opacity="0.14" />
+          <Polygon Points="182,152 320,54 320,152" Fill="{Binding FacetBrush, ElementName=Hero}" Opacity="0.60" />
+          <Polygon Points="268,0 320,0 320,40" Fill="{Binding LightBrush, ElementName=Hero}" Opacity="0.22" />
+          <Line X1="108" Y1="0" X2="64" Y2="152" Stroke="{Binding LightBrush, ElementName=Hero}"
+                StrokeThickness="1" Opacity="0.36" />
+          <Line X1="154" Y1="0" X2="116" Y2="152" Stroke="{Binding LightBrush, ElementName=Hero}"
+                StrokeThickness="1" Opacity="0.22" />
+          <Rectangle Canvas.Left="296" Canvas.Top="16" Width="8" Height="8"
+                     Fill="{Binding LightBrush, ElementName=Hero}" Opacity="0.48" />
+        </Canvas>
+      </Viewbox>
+      <Border Height="1" VerticalAlignment="Bottom" IsHitTestVisible="False"
+              Background="{Binding LightBrush, ElementName=Hero}" Opacity="0.22" />
+
+      <Grid Margin="24,18">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel VerticalAlignment="Center" Margin="0,0,24,0">
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+            <Border Width="16" Height="2" VerticalAlignment="Center" Margin="0,0,8,0"
+                    Background="{Binding LightBrush, ElementName=Hero}" />
+            <TextBlock Text="{Binding RoleText, ElementName=Hero}" Foreground="#F2FFFFFF" FontSize="12"
+                       FontWeight="SemiBold" />
+          </StackPanel>
+          <TextBlock Text="{Binding ProductName, ElementName=Hero}" Foreground="White" FontFamily="Segoe UI"
+                     FontSize="28" FontWeight="Bold" LineHeight="34" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
+          <TextBlock Text="{Binding Description, ElementName=Hero}" Foreground="#F2FFFFFF" FontSize="13"
+                     LineHeight="19" TextWrapping="Wrap" MaxWidth="460" HorizontalAlignment="Left" />
+        </StackPanel>
+        <Grid Grid.Column="1" Width="100" Height="100" VerticalAlignment="Center" IsHitTestVisible="False">
+          <Border Width="88" Height="88" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="6"
+                  Background="{Binding FacetBrush, ElementName=Hero}" Opacity="0.62" />
+          <Border Width="88" Height="88" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="8"
+                  Background="#CEF2F8F6" Padding="12">
+            <Image Source="{Binding Icon, ElementName=Hero}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+          </Border>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Grid>
+</UserControl>

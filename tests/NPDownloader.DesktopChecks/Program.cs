@@ -25,10 +25,16 @@ internal static partial class Program
             if (args.Length == 1 && args[0] == "--window-commands") return CheckWindowCommands();
             if (args.Length == 2 && args[0] == "--probe-window-commands") return ProbeWindowCommands(args[1]);
             bool consoleCardOnly = args.Length == 2 && args[0] == "--console-card-layout";
-            if (!consoleCardOnly && args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
-            string evidence = consoleCardOnly ? args[1] : args[0];
+            bool brandHomeOnly = args.Length == 2 && args[0] == "--brand-home";
+            if (!consoleCardOnly && !brandHomeOnly && args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
+            string evidence = consoleCardOnly || brandHomeOnly ? args[1] : args[0];
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             Directory.CreateDirectory(evidence);
+            if (brandHomeOnly)
+            {
+                CheckBrandHome(evidence);
+                return 0;
+            }
             CheckSharedControlStyles();
             CheckConsoleCard(evidence);
             if (consoleCardOnly) return 0;
@@ -44,12 +50,14 @@ internal static partial class Program
 
     private static void CheckLayout(string output)
     {
-        var shell = new MainWindow();
+        var preference = Path.Combine(output, "home-layout-" + Guid.NewGuid().ToString("N") + ".txt");
+        Check(SoftwareUsePreference.Save(preference, SoftwareUse.Classroom), "classroom layout preference");
+        var shell = new MainWindow(preference);
         var root = (FrameworkElement)shell.Content;
         var tabs = Part<TabControl>(shell, "DownloaderTabs");
         var software = Part<SoftwareCenterView>(shell, "SoftwareCenter");
         var console = Part<ConsoleDownloadCard>(software, "ConsoleCard");
-        var preset = Part<SchoolAccessPresetCard>(software, "SchoolPresetCard");
+        var preset = Part<SchoolAccessPresetCard>(shell, "SchoolPresetCard");
         var localService = new LocalSoftwareService(null, null, Path.Combine(output, "unused-cache"));
         var consoleService = new ConsoleDownloadService(null);
         var builtIn = New(Core.GetType("NPDownloader.Core.OfflineToolsRelease"), "unused", "1.1.10.3", Digest, 380000000L);
@@ -68,7 +76,8 @@ internal static partial class Program
         Button saveZip = Part<Button>(console, "SaveBuiltInZipButton");
         Button cloudZip = Part<Button>(console, "DownloadZipButton");
         Button create = Part<Button>(preset, "CreatePresetButton");
-        var shared = Part<TextBlock>(software, "CloudStatusText");
+        var shared = Part<TextBlock>(shell, "SoftwareHeaderCloudStatus");
+        var portable = Part<System.Windows.Controls.Primitives.ToggleButton>(console, "PortableToggle");
         var toolsNotice = Part<Border>(software, "CatalogNoticeBorder");
         var consoleNotice = Part<Border>(console, "ProblemBorder");
         var workspace = Part<Border>(preset, "WorkspacePanel");
@@ -118,14 +127,14 @@ internal static partial class Program
             Layout(root, size);
             Shot(root, size, 96, output, "offline");
             Shot(root, size, 144, output, "offline");
-            Check(WithinViewport(install, root, size) && WithinViewport(saveZip, root, size),
+            Check(WithinViewport(install, root, size) && WithinViewport(portable, root, size),
                 $"offline actions above the fold at {size.Width}x{size.Height}");
-            Check(WithinViewport(create, root, size), $"school entry above the fold at {size.Width}x{size.Height} (Y={create.TranslatePoint(new Point(), root).Y})");
+            Check(!IsShownInTree(create, root), "school access has an independent maintenance tab");
         }
 
         SetSoftware(null, "1.1.10.4");
         SetConsole(true);
-        Check(Bold(software, install) && !Bold(software, primary) && Bold(console, saveZip) && !Bold(console, cloudZip),
+        Check(Bold(software, install) && !Bold(software, primary) && !Bold(console, saveZip) && !Bold(console, cloudZip),
             "built-in choice keeps visual priority with both sources");
         SetSoftware("1.1.10.3", "1.1.10.4");
         Check(!Visible(install) && Bold(software, primary) && primary.Content.ToString().Contains("1.1.10.4"),
@@ -143,24 +152,22 @@ internal static partial class Program
         SetSoftware(null, null, "目录暂不可用。");
         SetConsole(false, "发布站暂不可用。");
 
+        tabs.SelectedIndex = 1;
         Click(create);
         Part<TextBox>(preset, "BackendUrlBox").Text = Origin;
         Part<TextBox>(preset, "SchoolNameBox").Text = "实验学校";
         Part<TextBox>(preset, "SchoolCodeBox").Text = "SCH-1";
         Click(Part<Button>(preset, "FoldPresetButton"));
         Check(!Visible(workspace) && Visible(Part<Button>(preset, "ContinuePresetButton")), "fold keeps a visible continuation");
-        tabs.SelectedIndex = 1;
-        Layout(root, new Size(1024, 640));
         tabs.SelectedIndex = 0;
+        Layout(root, new Size(1024, 640));
+        tabs.SelectedIndex = 1;
         Layout(root, new Size(700, 500));
         Click(Part<Button>(preset, "ContinuePresetButton"));
         Check(Visible(workspace) && Part<TextBox>(preset, "BackendUrlBox").Text == Origin &&
             Part<TextBox>(preset, "SchoolNameBox").Text == "实验学校" && Part<TextBox>(preset, "SchoolCodeBox").Text == "SCH-1",
             "tab switch, fold and resize preserve all three draft fields");
-        var scroll = (ScrollViewer)software.Content;
         Layout(root, new Size(700, 500));
-        scroll.ScrollToBottom();
-        root.UpdateLayout();
         Shot(root, new Size(700, 500), 144, output, "school-draft");
         Click(Part<Button>(preset, "CancelPresetButton"));
         Check(!Visible(workspace) && Part<TextBox>(preset, "BackendUrlBox").Text.Length == 0, "explicit cancel discards the draft");
@@ -169,6 +176,13 @@ internal static partial class Program
     private static bool Bold(FrameworkElement owner, Button button) =>
         Visible(button) && Equals(button.Style, owner.FindResource("TouchPrimary"));
     private static bool Visible(UIElement part) => part.Visibility == Visibility.Visible;
+    private static bool IsShownInTree(Visual part, Visual root)
+    {
+        if (!root.IsAncestorOf(part)) return false;
+        for (DependencyObject current = part; current is not null; current = VisualTreeHelper.GetParent(current))
+            if (current is UIElement { Visibility: not Visibility.Visible }) return false;
+        return VisualTreeHelper.GetParent(part) is not null;
+    }
     private static T Part<T>(FrameworkElement owner, string name) where T : FrameworkElement => (T)owner.FindName(name);
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void Call(object target, string method) => target.GetType().GetMethod(method, Private).Invoke(target, null);

@@ -89,17 +89,30 @@ namespace NPDownloader.App
             Grid.SetRow(ActionPanel, narrow ? 1 : 0);
             Grid.SetColumn(ActionPanel, narrow ? 0 : 1);
             ActionPanel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            ActionPanel.Margin = narrow ? new Thickness(ConsoleProductIcon.Width + ConsoleProductIcon.Margin.Right, 8, 0, 0) : new Thickness(0);
+            double textInset = _featured ? 0 : ConsoleProductIcon.Width + ConsoleProductIcon.Margin.Right;
+            ActionPanel.Margin = narrow ? new Thickness(textInset, 6, 0, 0) : new Thickness(0);
             InfoPanel.Margin = narrow ? new Thickness(0) : new Thickness(0, 0, 18, 0);
+        }
+
+        internal void ApplyHomeLayout(bool narrow, bool compact)
+        {
+            ApplyResponsiveLayout(narrow);
+            ConsoleProductDescription.Visibility = _featured || compact ? Visibility.Collapsed : Visibility.Visible;
         }
 
         internal void ApplyProductEmphasis(bool primary)
         {
-            if (Content is Border surface)
-                surface.Padding = primary ? new Thickness(22, 20, 22, 20) : new Thickness(18, 13, 18, 13);
-            ConsoleProductTitle.FontSize = primary ? 24 : 18;
-            ConsoleProductIcon.Width = ConsoleProductIcon.Height = primary ? 44 : 30;
             _featured = primary;
+            ConsoleSurface.Background = primary ? Brushes.White : Brushes.Transparent;
+            ConsoleSurface.BorderThickness = primary ? new Thickness(0) : new Thickness(0, 1, 0, 0);
+            ConsoleSurface.CornerRadius = primary ? new CornerRadius(8) : new CornerRadius(0);
+            ConsoleProductBody.Margin = primary ? new Thickness(24, 12, 24, 10) : new Thickness(12, 10, 12, 6);
+            ProgressPanel.Margin = ProgressPanel.Padding = new Thickness(0, primary ? 10 : 5, 0, 0);
+            ConsoleFeatureHeader.Visibility = primary ? Visibility.Visible : Visibility.Collapsed;
+            ConsoleProductIdentity.Visibility = ConsoleProductIcon.Visibility = ConsoleProductDescription.Visibility =
+                primary ? Visibility.Collapsed : Visibility.Visible;
+            PrimaryActionButton.Style = (Style)FindResource(primary ? "ConsolePrimaryAction" : "TouchAction");
+            DownloadProgressBar.Foreground = (Brush)FindResource("ConsoleActionBrush");
             Render();
         }
 
@@ -543,7 +556,8 @@ namespace NPDownloader.App
             SummaryText.Text = pending ? (_installed!.PendingAction == "uninstall" ? "上次卸载结果待核对。" : "上次操作结果待核对。") :
                 _installed?.Problem ?? (
                 _installed is null && hasPackage && _featured ? "Windows x64 便携版，解压即可使用。" : "");
-            SummaryText.Visibility = SummaryText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            SummaryText.Visibility = SummaryText.Text.Length == 0 || pending && (_downloading || _uninstalling)
+                ? Visibility.Collapsed : Visibility.Visible;
             bool repeatedPending = pending &&
                 FeedbackText.Text.EndsWith("请用「核对本机」查看原操作。", StringComparison.Ordinal);
             FeedbackText.Visibility = repeatedPending || string.IsNullOrWhiteSpace(FeedbackText.Text)
@@ -565,6 +579,8 @@ namespace NPDownloader.App
             if (!canShowUninstall || !showActions) MoreToggle.IsChecked = false;
             ActionPanel.Visibility = showActions ? Visibility.Visible : Visibility.Collapsed;
             UninstallConfirmationPanel.Visibility = confirming ? Visibility.Visible : Visibility.Collapsed;
+            PortableToggle.Style = (Style)FindResource(_featured && action.Action == PrimaryAction.None
+                ? "FeaturedPortableToggle" : "TouchToggle");
             PortableToggle.Visibility = hasPackage ? Visibility.Visible : Visibility.Collapsed;
             PortableToggle.IsEnabled = showActions && !_checking;
             if (!hasPackage || !showActions) PortableToggle.IsChecked = false;

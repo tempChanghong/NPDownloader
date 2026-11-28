@@ -3,6 +3,16 @@
   <SolidColorBrush x:Key="ControlFocusBrush" Color="#0F4C3A" />
   <SolidColorBrush x:Key="PrimaryActionBrush" Color="#17664C" />
   <SolidColorBrush x:Key="DangerActionBrush" Color="#B42318" />
+  <SolidColorBrush x:Key="ToolsFeatureSurface" Color="#103F35" />
+  <SolidColorBrush x:Key="ToolsFeatureFacet" Color="#17664C" />
+  <SolidColorBrush x:Key="ToolsFeatureLight" Color="#79D1A8" />
+  <SolidColorBrush x:Key="ConsoleFeatureSurface" Color="#142E50" />
+  <SolidColorBrush x:Key="ConsoleFeatureFacet" Color="#275A8C" />
+  <SolidColorBrush x:Key="ConsoleFeatureLight" Color="#8DBCE9" />
+  <SolidColorBrush x:Key="ConsoleActionBrush" Color="#1D4E7A" />
+  <SolidColorBrush x:Key="ClassworksFeatureSurface" Color="#A94E24" />
+  <SolidColorBrush x:Key="ClassworksFeatureFacet" Color="#D97732" />
+  <SolidColorBrush x:Key="ClassworksFeatureLight" Color="#F2B56B" />
 
   <Style x:Key="ActionKeyboardFocus">
     <Setter Property="Control.Template">
@@ -61,6 +71,14 @@
     <Style.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#135740" /></Trigger>
       <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#0E4633" /></Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="ConsolePrimaryAction" TargetType="Button" BasedOn="{StaticResource TouchPrimary}">
+    <Setter Property="Background" Value="{StaticResource ConsoleActionBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ConsoleActionBrush}" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#19436A" /></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#142E50" /></Trigger>
     </Style.Triggers>
   </Style>
   <Style x:Key="TouchDanger" TargetType="Button" BasedOn="{StaticResource TouchAction}">

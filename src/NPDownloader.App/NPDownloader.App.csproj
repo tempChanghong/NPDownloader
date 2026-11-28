@@ -10,7 +10,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="Assets/npeduconsole.png" />
+    <Resource Include="Assets/npedutools.png;Assets/npeduconsole.png" />
+    <InternalsVisibleTo Include="NPDownloader.DesktopChecks" />
     <InternalsVisibleTo Include="NPDownloader.ConsoleGuestChecks" />
     <ProjectReference Include="../NPDownloader.Core/NPDownloader.Core.csproj" />
     <Reference Include="System.Runtime.Serialization" />

@@ -162,6 +162,36 @@
       <TabControl x:Name="DownloaderTabs" Grid.Row="1" Background="#F4F7F5" BorderThickness="0" Padding="0"
                   SelectedIndex="0" SelectionChanged="DownloaderTabChanged"
                   AutomationProperties.AutomationId="DownloaderTabs">
+        <TabControl.Tag>
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+            <TextBlock x:Name="SoftwareHeaderCloudStatus" FontSize="13" Foreground="#7A4F01"
+                       VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap"
+                       Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.AutomationId="SoftwareCenterCloudStatus" />
+            <Button x:Name="SoftwareRoleButton" Style="{StaticResource QuietAction}"
+                    Width="44" Height="44" Padding="0" VerticalAlignment="Center" Margin="0,0,4,0"
+                    Visibility="Collapsed" Click="ChangeSoftwareRoleClicked"
+                    AutomationProperties.Name="更改用途" AutomationProperties.AutomationId="SoftwareRoleButton">
+              <Canvas Width="20" Height="20" IsHitTestVisible="False">
+                <Path Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                      StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      Data="M 9.5,12 H 3.5 A 1.5,1.5 0 0 1 2,10.5 V 4.5 A 1.5,1.5 0 0 1 3.5,3 H 12.5 A 1.5,1.5 0 0 1 14,4.5 V 7.25
+                            M 8,12 V 15.5 M 5.75,15.5 H 10.25 M 12.75,10.75 A 1.75,1.75 0 1 1 16.25,10.75 A 1.75,1.75 0 1 1 12.75,10.75 Z
+                            M 11.5,17.5 C 11.5,15.3 12.7,14.25 14.5,14.25 C 16.3,14.25 17.5,15.3 17.5,17.5" />
+              </Canvas>
+            </Button>
+            <Button x:Name="SoftwareHeaderRefreshButton" Style="{StaticResource QuietAction}"
+                    Width="44" Height="44" Padding="0" VerticalAlignment="Center" Click="RefreshSoftwareClicked"
+                    ToolTipService.ShowOnDisabled="True"
+                    AutomationProperties.Name="刷新状态" AutomationProperties.AutomationId="SoftwareCenterRefreshButton">
+              <Canvas Width="20" Height="20" IsHitTestVisible="False">
+                <Path Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                      StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      Data="M 15.37,13.1 A 6.2,6.2 0 1 1 14.38,5.62 M 14.38,2.8 V 5.62 H 11.56" />
+              </Canvas>
+            </Button>
+          </WrapPanel>
+        </TabControl.Tag>
         <TabControl.Template>
           <ControlTemplate TargetType="TabControl">
             <Grid>
@@ -170,10 +200,25 @@
                 <RowDefinition Height="*" />
               </Grid.RowDefinitions>
               <Border Grid.Row="0" Background="#FAFCFA" BorderBrush="#DBE5DE" BorderThickness="0,0,0,1" Padding="18,6">
-                <TabPanel IsItemsHost="True" />
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TabPanel Grid.Column="0" IsItemsHost="True" VerticalAlignment="Center" />
+                  <ContentPresenter x:Name="SoftwareHeaderActions" Grid.Column="1"
+                                    Content="{TemplateBinding Tag}"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    Margin="12,0,0,0" Visibility="Collapsed" />
+                </Grid>
               </Border>
               <ContentPresenter Grid.Row="1" ContentSource="SelectedContent" />
             </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="SelectedIndex" Value="0">
+                <Setter TargetName="SoftwareHeaderActions" Property="Visibility" Value="Visible" />
+              </Trigger>
+            </ControlTemplate.Triggers>
           </ControlTemplate>
         </TabControl.Template>
 
@@ -199,6 +244,8 @@
                 <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource QuietAction}" Content="刷新状态"
                         VerticalAlignment="Center" Click="RefreshClicked" />
               </Grid>
+
+              <local:SchoolAccessPresetCard x:Name="SchoolPresetCard" Margin="0,0,0,14" />
 
               <Border CornerRadius="12" Padding="20,16,20,18">
                 <Border.Background>

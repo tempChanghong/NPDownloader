@@ -4,6 +4,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using NPDownloader.Core;
@@ -38,10 +40,151 @@ namespace NPDownloader.App
         private bool _disposed;
         private string? _operationVersion;
 
+        private SoftwareUse? _softwareUse;
+        private SoftwareUse? _pendingUse;
+        private bool _renderingUseSelection;
+        private string? _usePreferenceFile;
+
+        internal event Action? HeaderStateChanged;
+        internal bool CanRefresh { get; private set; } = true;
+        internal bool ChoosingUse { get; private set; }
+        internal string? CurrentUseLabel => ChoosingUse ? null : _softwareUse switch
+        {
+            SoftwareUse.Classroom => "教室一体机",
+            SoftwareUse.Administrator => "学校管理员",
+            _ => null
+        };
+        internal string CloudHeaderStatus { get; private set; } = "";
+        internal string? RefreshHelpText => _lastCheck is { } time ? $"上次核对本机 {time:HH:mm:ss}" : null;
+
         public SoftwareCenterView()
         {
             InitializeComponent();
             ConsoleCard.StateChanged += UpdateSharedStatus;
+        }
+
+        internal void LoadUse(string? preferenceFile)
+        {
+            _usePreferenceFile = preferenceFile;
+            _softwareUse = SoftwareUsePreference.Read(preferenceFile);
+            _pendingUse = _softwareUse;
+            ChoosingUse = _softwareUse is null;
+            RenderUse();
+        }
+
+        internal void ToggleUseChooser()
+        {
+            if (_softwareUse is null || ChoosingUse) return;
+            _pendingUse = _softwareUse;
+            ChoosingUse = true;
+            RenderUse();
+            (_softwareUse == SoftwareUse.Classroom ? ToolsRoleButton : AdminRoleButton).Focus();
+        }
+
+        private void ToolsRoleChecked(object sender, RoutedEventArgs e) => SelectUse(SoftwareUse.Classroom);
+        private void AdminRoleChecked(object sender, RoutedEventArgs e) => SelectUse(SoftwareUse.Administrator);
+
+        private void SelectUse(SoftwareUse use)
+        {
+            if (!ChoosingUse || _renderingUseSelection) return;
+            _pendingUse = use;
+            UseSaveNotice.Visibility = Visibility.Collapsed;
+            RenderUseSelection();
+        }
+
+        private void ConfirmUseClicked(object sender, RoutedEventArgs e)
+        {
+            if (!ChoosingUse || _pendingUse is not { } use || use == _softwareUse) return;
+            if (!SoftwareUsePreference.Save(_usePreferenceFile, use))
+            {
+                UseSaveNotice.Visibility = Visibility.Visible;
+                return;
+            }
+            _softwareUse = use;
+            CloseUseChooser();
+            if (Window.GetWindow(this) is MainWindow window) window.FocusSoftwareRefresh();
+        }
+
+        private void CancelUseClicked(object sender, RoutedEventArgs e) => CancelUse();
+
+        private void CancelUse()
+        {
+            if (!ChoosingUse || _softwareUse is null) return;
+            CloseUseChooser();
+            if (Window.GetWindow(this) is MainWindow window) window.FocusSoftwareRole();
+        }
+
+        private void CloseUseChooser()
+        {
+            _pendingUse = _softwareUse;
+            UseSaveNotice.Visibility = Visibility.Collapsed;
+            ChoosingUse = false;
+            RenderUse();
+        }
+
+        private void UseChooserKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && _softwareUse is not null)
+            {
+                CancelUse();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Source is not RadioButton card || (card != ToolsRoleButton && card != AdminRoleButton)) return;
+            if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
+            {
+                card = card == ToolsRoleButton ? AdminRoleButton : ToolsRoleButton;
+                card.Focus();
+            }
+            else if (e.Key is not (Key.Enter or Key.Space)) return;
+
+            card.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+            e.Handled = true;
+        }
+
+        private void RenderUseSelection()
+        {
+            _renderingUseSelection = true;
+            try
+            {
+                ToolsRoleButton.IsChecked = _pendingUse == SoftwareUse.Classroom;
+                AdminRoleButton.IsChecked = _pendingUse == SoftwareUse.Administrator;
+            }
+            finally { _renderingUseSelection = false; }
+            ToolsCurrentUseText.Visibility = _softwareUse == SoftwareUse.Classroom ? Visibility.Visible : Visibility.Collapsed;
+            AdminCurrentUseText.Visibility = _softwareUse == SoftwareUse.Administrator ? Visibility.Visible : Visibility.Collapsed;
+            CancelUseButton.Visibility = _softwareUse is null ? Visibility.Collapsed : Visibility.Visible;
+            ConfirmUseButton.IsEnabled = _pendingUse is not null && _pendingUse != _softwareUse;
+        }
+
+        private void RenderUse()
+        {
+            RoleChooser.Visibility = ChoosingUse ? Visibility.Visible : Visibility.Collapsed;
+            ProductPanel.Visibility = ChoosingUse ? Visibility.Collapsed : Visibility.Visible;
+            RenderUseSelection();
+            if (_softwareUse is { } use)
+            {
+                bool classroom = use == SoftwareUse.Classroom;
+                UIElement primary = classroom ? SoftwareCard : ConsoleCard;
+                if (ProductPanel.Children[0] != primary)
+                {
+                    ProductPanel.Children.Remove(primary);
+                    ProductPanel.Children.Insert(0, primary);
+                }
+                SoftwareCard.Margin = classroom ? new Thickness(0) : new Thickness(0, 14, 0, 0);
+                ConsoleCard.Margin = classroom ? new Thickness(0, 14, 0, 0) : new Thickness(0);
+                SoftwareCard.Background = classroom ? Brushes.White : Brushes.Transparent;
+                SoftwareCard.BorderThickness = classroom ? new Thickness(0) : new Thickness(0, 1, 0, 0);
+                SoftwareCard.CornerRadius = classroom ? new CornerRadius(8) : new CornerRadius(0);
+                ToolsProductBody.Margin = classroom ? new Thickness(24, 12, 24, 10) : new Thickness(12, 10, 12, 6);
+                ToolsFeatureHeader.Visibility = classroom ? Visibility.Visible : Visibility.Collapsed;
+                ToolsProductIdentity.Visibility = ToolsProductIcon.Visibility = ToolsProductDescription.Visibility =
+                    classroom ? Visibility.Collapsed : Visibility.Visible;
+                ConsoleCard.ApplyProductEmphasis(!classroom);
+                Render();
+            }
+            HeaderStateChanged?.Invoke();
         }
 
         internal bool IsChangingInstallation =>
@@ -82,22 +225,27 @@ namespace NPDownloader.App
             int actions = 0;
             foreach (UIElement action in ActionPanel.Children)
                 if (action.Visibility == Visibility.Visible) actions++;
-            bool compact = width < 680;
-            bool narrow = compact || width < 850 && actions > 2;
+            ActionPanel.Visibility = actions > 0 ? Visibility.Visible : Visibility.Collapsed;
+            bool compact = width < 760;
+            bool toolsFeatured = ToolsFeatureHeader.Visibility == Visibility.Visible;
+            ToolsProductDescription.Visibility = toolsFeatured || compact ? Visibility.Collapsed : Visibility.Visible;
+            bool narrow = toolsFeatured
+                ? compact || width < 850 && actions > 2
+                : width < 620 || compact && actions > 3;
             ActionColumn.Width = narrow ? new GridLength(0) : GridLength.Auto;
             Grid.SetRow(ActionPanel, narrow ? 1 : 0);
             Grid.SetColumn(ActionPanel, narrow ? 0 : 1);
             ActionPanel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            ActionPanel.Margin = narrow ? new Thickness(0, 8, 0, 0) : new Thickness(0);
+            ActionPanel.FlowDirection = narrow ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            double textInset = ToolsProductIcon.Visibility == Visibility.Visible ? ToolsProductIcon.Width + ToolsProductIcon.Margin.Right : 0;
+            ActionPanel.Margin = narrow ? new Thickness(textInset, 6, 0, 0) : new Thickness(0);
             InfoPanel.Margin = narrow ? new Thickness(0) : new Thickness(0, 0, 18, 0);
-            ConsoleCard.ApplyResponsiveLayout(compact);
-            SchoolPresetCard.ApplyResponsiveLayout(compact);
+            ConsoleCard.ApplyHomeLayout(toolsFeatured ? width < 620 : compact, compact);
         }
 
-        private async void RefreshClicked(object sender, RoutedEventArgs e)
+        internal async Task RefreshAsync()
         {
             if (_disposed) return;
-            if (_operation == ActiveOperation.None) SetFeedback(null);
             await Task.WhenAll(ReadStateAsync(), ConsoleCard.RefreshAsync());
         }
 
@@ -107,18 +255,13 @@ namespace NPDownloader.App
         private void UpdateSharedStatus()
         {
             bool shared = VisibleCatalogProblem is not null && ConsoleCard.CloudProblem is not null;
-            CloudStatusText.Text = shared ? "暂无法获取云端版本" : "";
-            CloudStatusText.Visibility = shared ? Visibility.Visible : Visibility.Collapsed;
+            CloudHeaderStatus = shared ? "暂无法检查更新" : "";
             CatalogNoticeText.Text = shared ? "" : VisibleCatalogProblem ?? "";
             CatalogNoticeBorder.Visibility = CatalogNoticeText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             ConsoleCard.SuppressCloudProblem(shared);
-            UpdateRefreshButtonState();
-        }
-
-        private void UpdateRefreshButtonState()
-        {
             bool toolsBusy = _reading || _operation != ActiveOperation.None;
-            RefreshButton.IsEnabled = !toolsBusy || !ConsoleCard.IsBusy;
+            CanRefresh = !toolsBusy || !ConsoleCard.IsBusy;
+            HeaderStateChanged?.Invoke();
         }
 
         private async Task ReadStateAsync()
@@ -477,9 +620,6 @@ namespace NPDownloader.App
             bool busy = _reading || _operation != ActiveOperation.None;
             bool localBusy = _readingLocal || _operation != ActiveOperation.None;
             var snapshot = _snapshot;
-            LastCheckText.Text = _lastCheck is { } time
-                ? $"本机核对 {time:HH:mm:ss}"
-                : _reading ? "正在读取本机安装登记与目录…" : "等待读取本机软件状态";
             UpdateSharedStatus();
 
             ProgressPanel.Visibility = _operation != ActiveOperation.None ? Visibility.Visible : Visibility.Collapsed;
@@ -520,18 +660,19 @@ namespace NPDownloader.App
             BlockNoticeBorder.Visibility = blocked ? Visibility.Visible : Visibility.Collapsed;
             BlockNoticeText.Text = blocked ? $"当前暂不可安装、更新或卸载：{snapshot.BlockReason}" : "";
 
+            string preferredAction = _softwareUse == SoftwareUse.Administrator ? "TouchAction" : "TouchPrimary";
             if (isNotInstalled && latest is not null)
             {
                 PrimaryActionButton.Content = hasBuiltIn ? "安装云端版" :
                     snapshot.PackageReady ? $"安装 {latest.Version}" : $"下载安装 {latest.Version}";
-                PrimaryActionButton.Style = (Style)FindResource(hasBuiltIn ? "TouchAction" : "TouchPrimary");
+                PrimaryActionButton.Style = (Style)FindResource(hasBuiltIn ? "TouchAction" : preferredAction);
                 PrimaryActionButton.Visibility = Visibility.Visible;
                 PrimaryActionButton.IsEnabled = !busy && !blocked;
             }
             else if (isInstalled && snapshot.HasUpdate && latest is not null)
             {
                 PrimaryActionButton.Content = $"更新到 {latest.Version}";
-                PrimaryActionButton.Style = (Style)FindResource("TouchPrimary");
+                PrimaryActionButton.Style = (Style)FindResource(preferredAction);
                 PrimaryActionButton.Visibility = Visibility.Visible;
                 PrimaryActionButton.IsEnabled = !busy && !blocked;
             }
@@ -542,11 +683,11 @@ namespace NPDownloader.App
 
             InstallBuiltInButton.Visibility = isNotInstalled && hasBuiltIn ? Visibility.Visible : Visibility.Collapsed;
             InstallBuiltInButton.IsEnabled = !localBusy && !blocked;
-            InstallBuiltInButton.Style = (Style)FindResource("TouchPrimary");
+            InstallBuiltInButton.Style = (Style)FindResource(preferredAction);
 
             OpenButton.Visibility = isInstalled ? Visibility.Visible : Visibility.Collapsed;
             OpenButton.IsEnabled = !localBusy;
-            OpenButton.Style = (Style)FindResource(!snapshot.HasUpdate ? "TouchPrimary" : "TouchAction");
+            OpenButton.Style = (Style)FindResource(!snapshot.HasUpdate ? preferredAction : "TouchAction");
 
             DownloadOnlyButton.Visibility = latest is not null ? Visibility.Visible : Visibility.Collapsed;
             DownloadOnlyButton.IsEnabled = !busy;

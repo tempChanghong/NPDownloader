@@ -12,6 +12,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -37,9 +38,13 @@ namespace NPDownloader.App
         private bool _receiptExpanded;
         private Guid? _receiptPlanId;
 
-        public MainWindow()
+        public MainWindow() : this(SoftwareUsePreference.UserFile()) { }
+
+        internal MainWindow(string? preferenceFile)
         {
             InitializeComponent();
+            SoftwareCenter.HeaderStateChanged += RenderSoftwareHeader;
+            SoftwareCenter.LoadUse(preferenceFile);
             _poll.Tick += async (_, _) => await ReadAsync();
             Loaded += (_, _) => SoftwareCenter.Initialize(CreateLocalSoftwareService(),
                 new ConsoleDownloadService(ReleaseAddresses.ConsoleManifest(Setting("ConsoleReleaseManifestUri")), ReadPublisherKey()));
@@ -73,6 +78,29 @@ namespace NPDownloader.App
         }
 
         private void CloseWindowClicked(object sender, RoutedEventArgs e) => SystemCommands.CloseWindow(this);
+
+        private async void RefreshSoftwareClicked(object sender, RoutedEventArgs e) => await SoftwareCenter.RefreshAsync();
+        private void ChangeSoftwareRoleClicked(object sender, RoutedEventArgs e) => SoftwareCenter.ToggleUseChooser();
+
+        private void RenderSoftwareHeader()
+        {
+            string? use = SoftwareCenter.CurrentUseLabel;
+            string useHelp = use is null ? "" : $"当前用途：{use}";
+            SoftwareRoleButton.Visibility = use is null ? Visibility.Collapsed : Visibility.Visible;
+            SoftwareRoleButton.ToolTip = use is null ? "更改用途" : $"更改用途（{useHelp}）";
+            AutomationProperties.SetHelpText(SoftwareRoleButton, useHelp);
+            SoftwareHeaderRefreshButton.Visibility = SoftwareCenter.ChoosingUse ? Visibility.Collapsed : Visibility.Visible;
+            SoftwareHeaderRefreshButton.IsEnabled = SoftwareCenter.CanRefresh;
+            string? refreshHelp = SoftwareCenter.RefreshHelpText;
+            SoftwareHeaderRefreshButton.ToolTip = refreshHelp is null ? "刷新状态" : $"刷新状态\n{refreshHelp}";
+            AutomationProperties.SetHelpText(SoftwareHeaderRefreshButton, refreshHelp ?? "");
+            SoftwareHeaderCloudStatus.Text = SoftwareCenter.CloudHeaderStatus;
+            SoftwareHeaderCloudStatus.Visibility = !SoftwareCenter.ChoosingUse && SoftwareCenter.CloudHeaderStatus.Length > 0
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        internal void FocusSoftwareRefresh() => SoftwareHeaderRefreshButton.Focus();
+        internal void FocusSoftwareRole() => SoftwareRoleButton.Focus();
 
         private static LocalSoftwareService CreateLocalSoftwareService()
         {

@@ -1,6 +1,7 @@
 <UserControl x:Class="NPDownloader.App.ConsoleDownloadCard"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:NPDownloader.App"
              Foreground="#1F2D27"
              FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14"
              UseLayoutRounding="True"
@@ -38,6 +39,7 @@
                 <Trigger Property="IsMouseOver" Value="True">
                   <Setter TargetName="Chrome" Property="Background" Value="#F2F6F3" />
                   <Setter TargetName="Chrome" Property="BorderBrush" Value="#B9CBBF" />
+                  <Setter Property="Foreground" Value="#233029" />
                 </Trigger>
                 <Trigger Property="IsChecked" Value="True">
                   <Setter TargetName="Chrome" Property="Background" Value="#EAF2EC" />
@@ -47,6 +49,7 @@
                 <Trigger Property="IsPressed" Value="True">
                   <Setter TargetName="Chrome" Property="Background" Value="#DCE8DF" />
                   <Setter TargetName="Chrome" Property="BorderBrush" Value="#7D9988" />
+                  <Setter Property="Foreground" Value="#233029" />
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                   <Setter TargetName="Chrome" Property="Opacity" Value="0.62" />
@@ -56,12 +59,25 @@
           </Setter.Value>
         </Setter>
       </Style>
+      <Style x:Key="FeaturedPortableToggle" TargetType="ToggleButton" BasedOn="{StaticResource TouchToggle}">
+        <Setter Property="Background" Value="{StaticResource ConsoleActionBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource ConsoleActionBrush}" />
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
 
-  <Border Background="White" BorderBrush="{StaticResource CardBorder}"
-          BorderThickness="1" CornerRadius="10" Padding="18,14">
+  <Border x:Name="ConsoleSurface" Background="Transparent" BorderBrush="{StaticResource CardBorder}"
+          BorderThickness="0,1,0,0">
     <StackPanel>
+      <local:ProductFeatureHeader x:Name="ConsoleFeatureHeader" Visibility="Collapsed"
+              ProductName="{Binding Text, ElementName=ConsoleProductTitle}" RoleText="学校管理员"
+              Description="{Binding Text, ElementName=ConsoleProductDescription}"
+              Icon="{Binding Source, ElementName=ConsoleProductIcon}"
+              SurfaceBrush="{StaticResource ConsoleFeatureSurface}"
+              FacetBrush="{StaticResource ConsoleFeatureFacet}" LightBrush="{StaticResource ConsoleFeatureLight}" />
+      <StackPanel x:Name="ConsoleProductBody" Margin="18,13">
       <Grid x:Name="CardHeaderGrid">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -82,7 +98,7 @@
                  IsHitTestVisible="False" Focusable="False"
                  Source="pack://application:,,,/NPDownloader;component/Assets/npeduconsole.png" />
           <StackPanel Grid.Column="1">
-            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <WrapPanel x:Name="ConsoleProductIdentity" Orientation="Horizontal" VerticalAlignment="Center">
               <TextBlock x:Name="ConsoleProductTitle" Text="NPEduConsole" FontFamily="Segoe UI" FontSize="19"
                          FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,3" />
               <Border Style="{StaticResource SoftwareRoleLabel}" Background="#E6EEF7" Margin="0,0,0,3">
@@ -205,6 +221,7 @@
                  TextWrapping="Wrap" LineHeight="20" Visibility="Collapsed"
                  AutomationProperties.LiveSetting="Polite"
                  AutomationProperties.AutomationId="ConsoleFeedback" />
+      </StackPanel>
     </StackPanel>
   </Border>
 </UserControl>

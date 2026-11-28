@@ -29,6 +29,7 @@ namespace NPDownloader.App
         public SchoolAccessPresetCard()
         {
             InitializeComponent();
+            SizeChanged += (_, args) => ApplyResponsiveLayout(args.NewSize.Width < 600);
             Render();
         }
 

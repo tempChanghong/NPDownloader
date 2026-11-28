@@ -13,85 +13,274 @@
       </ResourceDictionary.MergedDictionaries>
       <SolidColorBrush x:Key="Muted">#52655A</SolidColorBrush>
       <SolidColorBrush x:Key="CardBorder">#D7E3D9</SolidColorBrush>
+      <Style x:Key="ToolsRoleCardStyle" TargetType="RadioButton">
+        <Setter Property="Background" Value="#FFFFFF" />
+        <Setter Property="BorderBrush" Value="#D2E0D7" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="Padding" Value="18,16" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="RadioButton">
+              <Border x:Name="FocusRing" CornerRadius="15" BorderThickness="2" BorderBrush="Transparent" Padding="1">
+                <Grid>
+                  <Border x:Name="CardFace" CornerRadius="13" Background="{TemplateBinding Background}"
+                          BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                          Padding="{TemplateBinding Padding}">
+                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                  </Border>
+                  <Border x:Name="CheckBadge" Style="{StaticResource RoleSelectionMark}" Background="#17664C"
+                          HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,14,0"
+                          Visibility="Collapsed" IsHitTestVisible="False">
+                    <Path Data="M 6,12.5 L 10.2,16.5 L 18,8" Stroke="White" StrokeThickness="2.2"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Width="24" Height="24" />
+                  </Border>
+                </Grid>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="CardFace" Property="BorderBrush" Value="#24845E" />
+                  <Setter TargetName="CardFace" Property="Background" Value="#FAFCFA" />
+                </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                  <Setter TargetName="CardFace" Property="BorderBrush" Value="#17664C" />
+                  <Setter TargetName="CardFace" Property="Background" Value="#F2F9F5" />
+                  <Setter TargetName="CheckBadge" Property="Visibility" Value="Visible" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                  <Setter TargetName="FocusRing" Property="BorderBrush" Value="#084D37" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                  <Setter TargetName="CardFace" Property="Opacity" Value="0.9" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style x:Key="AdminRoleCardStyle" TargetType="RadioButton" BasedOn="{StaticResource ToolsRoleCardStyle}">
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="RadioButton">
+              <Border x:Name="FocusRing" CornerRadius="15" BorderThickness="2" BorderBrush="Transparent" Padding="1">
+                <Grid>
+                  <Border x:Name="CardFace" CornerRadius="13" Background="{TemplateBinding Background}"
+                          BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                          Padding="{TemplateBinding Padding}">
+                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                  </Border>
+                  <Border x:Name="CheckBadge" Style="{StaticResource RoleSelectionMark}" Background="#1D4E7A"
+                          HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,14,0"
+                          Visibility="Collapsed" IsHitTestVisible="False">
+                    <Path Data="M 6,12.5 L 10.2,16.5 L 18,8" Stroke="White" StrokeThickness="2.2"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Width="24" Height="24" />
+                  </Border>
+                </Grid>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="CardFace" Property="BorderBrush" Value="#2B6CB0" />
+                  <Setter TargetName="CardFace" Property="Background" Value="#F8FBFE" />
+                </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                  <Setter TargetName="CardFace" Property="BorderBrush" Value="#1D4E7A" />
+                  <Setter TargetName="CardFace" Property="Background" Value="#F1F7FD" />
+                  <Setter TargetName="CheckBadge" Property="Visibility" Value="Visible" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                  <Setter TargetName="FocusRing" Property="BorderBrush" Value="#1D4E7A" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                  <Setter TargetName="CardFace" Property="Opacity" Value="0.9" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
 
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="24,14,24,24" MaxWidth="920">
-      <Grid Margin="0,0,0,12">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
-          <TextBlock x:Name="LastCheckText" Foreground="{StaticResource Muted}"
-                     Text="正在准备读取本机软件状态…" TextWrapping="Wrap"
-                     AutomationProperties.AutomationId="SoftwareCenterLastCheck" />
-          <TextBlock x:Name="CloudStatusText" Margin="0,3,0,0" Foreground="#7A4F01"
-                     TextWrapping="Wrap" Visibility="Collapsed"
-                     AutomationProperties.LiveSetting="Polite"
-                     AutomationProperties.AutomationId="SoftwareCenterCloudStatus" />
-        </StackPanel>
-        <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource QuietAction}"
-                Content="刷新状态" VerticalAlignment="Center" Click="RefreshClicked"
-                AutomationProperties.AutomationId="SoftwareCenterRefreshButton" />
-      </Grid>
+    <StackPanel Margin="24,16,24,24" MaxWidth="920">
+      <StackPanel x:Name="RoleChooser" Margin="0,4,0,8" Visibility="Collapsed"
+                  PreviewKeyDown="UseChooserKeyDown"
+                  AutomationProperties.AutomationId="RoleChooser">
+        <TextBlock Text="这台电脑用来做什么？" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock Margin="0,5,0,14" Foreground="{StaticResource Muted}" TextWrapping="Wrap" LineHeight="20"
+                   Text="选择常用用途后会将对应软件置顶展示，随时可在顶部切换。" />
+        <Grid KeyboardNavigation.TabNavigation="Once">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
 
-      <Border x:Name="SoftwareCard" Background="White" BorderBrush="{StaticResource CardBorder}"
-              BorderThickness="1" CornerRadius="10" Padding="18,14"
-              AutomationProperties.AutomationId="SoftwareCenterCard">
-        <StackPanel>
-          <Grid x:Name="CardHeaderGrid">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition x:Name="ActionColumn" Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <StackPanel x:Name="InfoPanel" Grid.Row="0" Grid.Column="0" Margin="0,0,16,0">
-              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="NPEduTools" FontFamily="Segoe UI" FontSize="19" FontWeight="SemiBold"
-                           VerticalAlignment="Center" Margin="0,0,10,3" />
-                <Border Style="{StaticResource SoftwareRoleLabel}" Margin="0,0,0,3">
-                  <TextBlock Text="适用于班级一体机" Foreground="#17664C" FontSize="12" FontWeight="SemiBold"
-                             AutomationProperties.AutomationId="SoftwareCenterRoleBadge" />
+          <RadioButton x:Name="ToolsRoleButton" Grid.Column="0" GroupName="SoftwareUseRole"
+                       Style="{StaticResource ToolsRoleCardStyle}"
+                       Checked="ToolsRoleChecked"
+                       AutomationProperties.Name="教室一体机，优先展示 NPEduTools"
+                       AutomationProperties.AutomationId="ToolsRoleButton">
+            <StackPanel>
+              <Grid Margin="0,0,28,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Width="44" Height="44" CornerRadius="11" Background="#EBF4EF" Margin="0,0,12,0">
+                  <Image Width="32" Height="32" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                         IsHitTestVisible="False" Focusable="False"
+                         Source="pack://application:,,,/NPDownloader;component/Assets/npedutools.png" />
                 </Border>
-              </WrapPanel>
-              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,0">
-                <TextBlock x:Name="StatusBadgeText" VerticalAlignment="Center" Margin="0,0,8,3" Text="读取中" Foreground="#17664C" FontSize="12"
-                             FontWeight="SemiBold"
-                             AutomationProperties.AutomationId="SoftwareCenterStatusBadge" />
-                <TextBlock x:Name="VersionLineText" VerticalAlignment="Center" Margin="0,0,0,3"
-                           Foreground="{StaticResource Muted}" TextWrapping="Wrap"
-                           AutomationProperties.AutomationId="SoftwareCenterVersionLine" />
-              </WrapPanel>
-              <TextBlock x:Name="StatusSummaryText" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="21"
-                         AutomationProperties.LiveSetting="Polite"
-                         AutomationProperties.AutomationId="SoftwareCenterStatusSummary" />
-              <Border x:Name="CatalogNoticeBorder" Background="Transparent" BorderThickness="0"
-                      Padding="0" Margin="0,4,0,0" Visibility="Collapsed">
-                <TextBlock x:Name="CatalogNoticeText" Foreground="{StaticResource Muted}" FontSize="13"
-                           TextWrapping="Wrap" LineHeight="19"
-                           AutomationProperties.AutomationId="SoftwareCenterCatalogNotice" />
-              </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="教室一体机" FontSize="18" FontWeight="SemiBold" Margin="0,0,8,0"
+                               VerticalAlignment="Center" />
+                    <TextBlock x:Name="ToolsCurrentUseText" Text="当前用途" Foreground="#17664C"
+                               FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
+                               Visibility="Collapsed"
+                               AutomationProperties.AutomationId="ToolsCurrentUseText" />
+                  </WrapPanel>
+                  <Border Style="{StaticResource SoftwareRoleLabel}" Background="#E3EEE8" Margin="0,4,0,0" HorizontalAlignment="Left">
+                    <TextBlock Text="优先展示 NPEduTools" Foreground="#17664C" FontSize="12" FontWeight="SemiBold" />
+                  </Border>
+                </StackPanel>
+              </Grid>
+              <TextBlock Margin="0,12,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap" LineHeight="21"
+                         Text="为教室大屏安装 NPEduTools，使用自习监测、录课和课堂快捷工具。" />
             </StackPanel>
+          </RadioButton>
+
+          <RadioButton x:Name="AdminRoleButton" Grid.Column="2" GroupName="SoftwareUseRole"
+                       Style="{StaticResource AdminRoleCardStyle}"
+                       Checked="AdminRoleChecked"
+                       AutomationProperties.Name="学校管理员，优先展示 NPEduConsole"
+                       AutomationProperties.AutomationId="AdminRoleButton">
+            <StackPanel>
+              <Grid Margin="0,0,28,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Width="44" Height="44" CornerRadius="11" Background="#ECF3FA" Margin="0,0,12,0">
+                  <Image Width="32" Height="32" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                         IsHitTestVisible="False" Focusable="False"
+                         Source="pack://application:,,,/NPDownloader;component/Assets/npeduconsole.png" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="学校管理员" FontSize="18" FontWeight="SemiBold" Margin="0,0,8,0"
+                               VerticalAlignment="Center" />
+                    <TextBlock x:Name="AdminCurrentUseText" Text="当前用途" Foreground="#1D4E7A"
+                               FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
+                               Visibility="Collapsed"
+                               AutomationProperties.AutomationId="AdminCurrentUseText" />
+                  </WrapPanel>
+                  <Border Style="{StaticResource SoftwareRoleLabel}" Background="#E6EEF7" Margin="0,4,0,0" HorizontalAlignment="Left">
+                    <TextBlock Text="优先展示 NPEduConsole" Foreground="#1D4E7A" FontSize="12" FontWeight="SemiBold" />
+                  </Border>
+                </StackPanel>
+              </Grid>
+              <TextBlock Margin="0,12,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap" LineHeight="21"
+                         Text="使用 NPEduConsole 管理班级、教师账号和教室大屏。" />
+            </StackPanel>
+          </RadioButton>
+        </Grid>
+
+        <Grid Margin="0,16,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="UseSaveNotice" Margin="0,0,14,0" VerticalAlignment="Center"
+                     Text="无法保存用途，请重试。" Foreground="#B42318" TextWrapping="Wrap" Visibility="Collapsed"
+                     AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="UseSaveNotice" />
+          <WrapPanel Grid.Column="1" HorizontalAlignment="Right" Orientation="Horizontal">
+            <Button x:Name="CancelUseButton" Style="{StaticResource TouchAction}" Content="取消"
+                    Margin="0,0,10,0" Visibility="Collapsed" Click="CancelUseClicked"
+                    AutomationProperties.AutomationId="CancelUseButton" />
+            <Button x:Name="ConfirmUseButton" Style="{StaticResource TouchPrimary}" Content="确认用途"
+                    IsEnabled="False" KeyboardNavigation.AcceptsReturn="True" Click="ConfirmUseClicked"
+                    AutomationProperties.AutomationId="ConfirmUseButton" />
+          </WrapPanel>
+        </Grid>
+      </StackPanel>
+
+      <StackPanel x:Name="ProductPanel">
+        <Border x:Name="SoftwareCard" Background="Transparent" BorderBrush="{StaticResource CardBorder}"
+                BorderThickness="0,1,0,0" Margin="0,0,0,12"
+                AutomationProperties.AutomationId="SoftwareCenterCard">
+          <StackPanel>
+            <local:ProductFeatureHeader x:Name="ToolsFeatureHeader" Visibility="Collapsed"
+                    ProductName="{Binding Text, ElementName=ToolsProductTitle}" RoleText="教室一体机"
+                    Description="{Binding Text, ElementName=ToolsProductDescription}"
+                    Icon="{Binding Source, ElementName=ToolsProductIcon}"
+                    SurfaceBrush="{StaticResource ToolsFeatureSurface}"
+                    FacetBrush="{StaticResource ToolsFeatureFacet}" LightBrush="{StaticResource ToolsFeatureLight}" />
+            <StackPanel x:Name="ToolsProductBody" Margin="18,13">
+            <Grid x:Name="CardHeaderGrid">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="ActionColumn" Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+
+              <Grid x:Name="InfoPanel" Grid.Row="0" Grid.Column="0" Margin="0,0,16,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Image x:Name="ToolsProductIcon" Grid.Column="0" Width="32" Height="32" Margin="0,2,12,0"
+                       VerticalAlignment="Top" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                       IsHitTestVisible="False" Focusable="False"
+                       Source="pack://application:,,,/NPDownloader;component/Assets/npedutools.png" />
+                <StackPanel Grid.Column="1">
+                  <WrapPanel x:Name="ToolsProductIdentity" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="ToolsProductTitle" Text="NPEduTools" FontFamily="Segoe UI" FontSize="19"
+                               FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,3" />
+                    <Border Style="{StaticResource SoftwareRoleLabel}" Margin="0,0,0,3">
+                      <TextBlock Text="适用于班级一体机" Foreground="#17664C" FontSize="12" FontWeight="SemiBold"
+                                 AutomationProperties.AutomationId="SoftwareCenterRoleBadge" />
+                    </Border>
+                  </WrapPanel>
+                  <TextBlock x:Name="ToolsProductDescription" Margin="0,3,0,0" Foreground="{StaticResource Muted}"
+                             FontSize="13" TextWrapping="Wrap" LineHeight="19"
+                             Text="在教室大屏上使用自习监测、录课和课堂快捷工具。"
+                             AutomationProperties.AutomationId="ToolsProductDescription" />
+                  <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,0">
+                    <TextBlock x:Name="StatusBadgeText" VerticalAlignment="Center" Margin="0,0,8,3" Text="读取中" Foreground="#17664C" FontSize="12"
+                                 FontWeight="SemiBold"
+                                 AutomationProperties.AutomationId="SoftwareCenterStatusBadge" />
+                    <TextBlock x:Name="VersionLineText" VerticalAlignment="Center" Margin="0,0,0,3"
+                               Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="SoftwareCenterVersionLine" />
+                  </WrapPanel>
+                  <TextBlock x:Name="StatusSummaryText" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="21"
+                             AutomationProperties.LiveSetting="Polite"
+                             AutomationProperties.AutomationId="SoftwareCenterStatusSummary" />
+                  <Border x:Name="CatalogNoticeBorder" Background="Transparent" BorderThickness="0"
+                          Padding="0" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock x:Name="CatalogNoticeText" Foreground="{StaticResource Muted}" FontSize="13"
+                               TextWrapping="Wrap" LineHeight="19"
+                               AutomationProperties.AutomationId="SoftwareCenterCatalogNotice" />
+                  </Border>
+                </StackPanel>
+              </Grid>
 
             <WrapPanel x:Name="ActionPanel" Grid.Row="0" Grid.Column="1" Orientation="Horizontal"
                        VerticalAlignment="Center" HorizontalAlignment="Right">
-              <Button x:Name="InstallBuiltInButton" Style="{StaticResource TouchAction}" Content="安装内置版"
-                      Margin="0,0,8,6" Click="InstallBuiltInClicked" Visibility="Collapsed"
-                      AutomationProperties.AutomationId="SoftwareCenterInstallBuiltInButton" />
-              <Button x:Name="PrimaryActionButton" Style="{StaticResource TouchPrimary}" Content="下载并安装"
-                      Margin="0,0,8,6" Click="PrimaryActionClicked" Visibility="Collapsed"
-                      AutomationProperties.AutomationId="SoftwareCenterPrimaryButton" />
-              <Button x:Name="OpenButton" Style="{StaticResource TouchAction}" Content="打开软件"
-                      Margin="0,0,8,6" Click="OpenClicked" Visibility="Collapsed"
-                      AutomationProperties.AutomationId="SoftwareCenterOpenButton" />
               <Button x:Name="DownloadOnlyButton" Style="{StaticResource TouchAction}" Content="仅下载安装包"
-                      Margin="0,0,8,6" Click="DownloadOnlyClicked" Visibility="Collapsed"
+                      Margin="8,0,0,6" Click="DownloadOnlyClicked" Visibility="Collapsed"
                       AutomationProperties.AutomationId="SoftwareCenterDownloadOnlyButton" />
               <Button x:Name="MoreActionsButton" Style="{StaticResource QuietAction}" Content="更多"
                       Margin="0,0,0,6" Click="MoreActionsClicked" Visibility="Collapsed"
@@ -103,6 +292,15 @@
                   </ContextMenu>
                 </Button.ContextMenu>
               </Button>
+              <Button x:Name="OpenButton" Style="{StaticResource TouchAction}" Content="打开软件"
+                      Margin="8,0,0,6" Click="OpenClicked" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="SoftwareCenterOpenButton" />
+              <Button x:Name="PrimaryActionButton" Style="{StaticResource TouchPrimary}" Content="下载并安装"
+                      Margin="8,0,0,6" Click="PrimaryActionClicked" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="SoftwareCenterPrimaryButton" />
+              <Button x:Name="InstallBuiltInButton" Style="{StaticResource TouchAction}" Content="安装内置版"
+                      Margin="8,0,0,6" Click="InstallBuiltInClicked" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="SoftwareCenterInstallBuiltInButton" />
             </WrapPanel>
           </Grid>
 
@@ -155,11 +353,12 @@
                      TextWrapping="Wrap" LineHeight="20" Visibility="Collapsed"
                      AutomationProperties.LiveSetting="Polite"
                      AutomationProperties.AutomationId="SoftwareCenterFeedback" />
+          </StackPanel>
         </StackPanel>
       </Border>
 
-      <local:ConsoleDownloadCard x:Name="ConsoleCard" Margin="0,12,0,0" />
-      <local:SchoolAccessPresetCard x:Name="SchoolPresetCard" Margin="0,12,0,0" />
+      <local:ConsoleDownloadCard x:Name="ConsoleCard" Margin="0,14,0,0" />
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>
