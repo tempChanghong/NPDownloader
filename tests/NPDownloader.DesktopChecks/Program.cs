@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
@@ -38,7 +39,15 @@ internal static partial class Program
             CheckSharedControlStyles();
             CheckConsoleCard(evidence);
             if (consoleCardOnly) return 0;
+            Check(ReleaseAddresses.ToolsCatalog("") == "https://storage.newfires.top/npedutools/software.json" &&
+                ReleaseAddresses.ConsoleManifest(null) == "https://storage.newfires.top/npeduconsole/console-release.json",
+                "legacy blank release settings adopt the public R2 addresses");
+            Check(ReleaseAddresses.ToolsCatalog("https://mirror.example.invalid/software.json") == "https://mirror.example.invalid/software.json" &&
+                ReleaseAddresses.ConsoleManifest("https://mirror.example.invalid/console-release.json") == "https://mirror.example.invalid/console-release.json" &&
+                ReleaseAddresses.ToolsCatalog("disabled") is null && ReleaseAddresses.ConsoleManifest("disabled") is null,
+                "explicit mirrors and disabled release sources survive configuration resolution");
             CheckLayout(args[0]);
+            CheckSoftwareOperations(args[0]);
             return 0;
         }
         catch (Exception error)
@@ -50,14 +59,25 @@ internal static partial class Program
 
     private static void CheckLayout(string output)
     {
-        var preference = Path.Combine(output, "home-layout-" + Guid.NewGuid().ToString("N") + ".txt");
-        Check(SoftwareUsePreference.Save(preference, SoftwareUse.Classroom), "classroom layout preference");
-        var shell = new MainWindow(preference);
+        string roleFile = Path.Combine(output, "role-" + Guid.NewGuid().ToString("N") + ".txt");
+        var shell = new MainWindow(roleFile);
         var root = (FrameworkElement)shell.Content;
         var tabs = Part<TabControl>(shell, "DownloaderTabs");
         var software = Part<SoftwareCenterView>(shell, "SoftwareCenter");
         var console = Part<ConsoleDownloadCard>(software, "ConsoleCard");
+        var toolsHeader = Part<ProductFeatureHeader>(software, "ToolsFeatureHeader");
+        var consoleHeader = Part<ProductFeatureHeader>(console, "ConsoleFeatureHeader");
+        var portable = Part<System.Windows.Controls.Primitives.ToggleButton>(console, "PortableToggle");
         var preset = Part<SchoolAccessPresetCard>(shell, "SchoolPresetCard");
+        var roleChooser = Part<FrameworkElement>(software, "RoleChooser");
+        var classroom = Part<RadioButton>(software, "ToolsRoleButton");
+        var administrator = Part<RadioButton>(software, "AdminRoleButton");
+        var confirmRole = Part<Button>(software, "ConfirmUseButton");
+        var cancelRole = Part<Button>(software, "CancelUseButton");
+        var currentClassroom = Part<TextBlock>(software, "ToolsCurrentUseText");
+        var switchRole = Part<Button>(shell, "SoftwareRoleButton");
+        var products = Part<Panel>(software, "ProductPanel");
+        var toolsCard = Part<Border>(software, "SoftwareCard");
         var localService = new LocalSoftwareService(null, null, Path.Combine(output, "unused-cache"));
         var consoleService = new ConsoleDownloadService(null);
         var builtIn = New(Core.GetType("NPDownloader.Core.OfflineToolsRelease"), "unused", "1.1.10.3", Digest, 380000000L);
@@ -76,8 +96,14 @@ internal static partial class Program
         Button saveZip = Part<Button>(console, "SaveBuiltInZipButton");
         Button cloudZip = Part<Button>(console, "DownloadZipButton");
         Button create = Part<Button>(preset, "CreatePresetButton");
+        Button import = Part<Button>(preset, "ImportPresetButton");
+        Button openPreset = Part<Button>(preset, "OpenPresetOptionsButton");
+        Button refresh = Part<Button>(shell, "SoftwareHeaderRefreshButton");
+        var toolsIcon = Part<Image>(software, "ToolsProductIcon");
+        var consoleIcon = Part<Image>(console, "ConsoleProductIcon");
+        var tab = (TabItem)tabs.Items[0];
         var shared = Part<TextBlock>(shell, "SoftwareHeaderCloudStatus");
-        var portable = Part<System.Windows.Controls.Primitives.ToggleButton>(console, "PortableToggle");
+        var presetOptions = Part<FrameworkElement>(preset, "PresetOptionsPanel");
         var toolsNotice = Part<Border>(software, "CatalogNoticeBorder");
         var consoleNotice = Part<Border>(console, "ProblemBorder");
         var workspace = Part<Border>(preset, "WorkspacePanel");
@@ -90,6 +116,32 @@ internal static partial class Program
         }
         Check(AutomationProperties.GetName(targetCaption) == "最大化", "default accessible caption");
         Check(tabs.SelectedIndex == 0, "software is the default workspace");
+        foreach (var size in new[] { new Size(700, 500), new Size(1024, 640) })
+        {
+            Layout(root, size);
+            Check(Visible(roleChooser) && !Visible(products) && WithinViewport(classroom, root, size) &&
+                WithinViewport(administrator, root, size) && WithinViewport(confirmRole, root, size),
+                $"first launch shows both role choices and confirm at {size.Width}x{size.Height}");
+            Shot(root, size, 144, output, "first-use");
+        }
+        Check(classroom.IsChecked == false && administrator.IsChecked == false && !confirmRole.IsEnabled && !Visible(cancelRole),
+            "first launch has no default choice and no enabled confirm");
+        SelectRole(classroom);
+        Check(classroom.IsChecked == true && administrator.IsChecked == false && Visible(roleChooser) &&
+            confirmRole.IsEnabled && !File.Exists(roleFile), "classroom selection has not written a preference");
+        Layout(root, new Size(700, 500));
+        Check(ChoiceMark(classroom).Visibility == Visibility.Visible && ChoiceMark(classroom).CornerRadius == new CornerRadius(4) &&
+            ((SolidColorBrush)ChoiceMark(classroom).Background).Color == Color.FromRgb(23, 102, 76) &&
+            ChoiceMark(administrator).Visibility == Visibility.Collapsed,
+            "the pending classroom choice shows only its green checkmark");
+        Shot(root, new Size(700, 500), 144, output, "classroom-selected");
+        Click(confirmRole);
+        Check(!Visible(roleChooser) && products.Children[0] == toolsCard && SoftwareUsePreference.Read(roleFile) == SoftwareUse.Classroom,
+            "classroom choice is durable and prioritizes the same Tools card");
+        Check(toolsIcon.Source is BitmapSource { PixelWidth: 256, PixelHeight: 256 } &&
+              consoleIcon.Source is BitmapSource { PixelWidth: 256, PixelHeight: 256 } &&
+              !Equals(toolsIcon.Source.ToString(), consoleIcon.Source.ToString()),
+            "the two distinct standard product icons decode from embedded 256px resources");
 
         void SetSoftware(string version, string cloud, string problem = null)
         {
@@ -131,13 +183,44 @@ internal static partial class Program
             Shot(root, size, 144, output, "offline");
             Check(WithinViewport(install, root, size) && WithinViewport(portable, root, size),
                 $"offline actions above the fold at {size.Width}x{size.Height}");
-            Check(!IsShownInTree(create, root), "school access has an independent maintenance tab");
+            Check(IsShownInTree(toolsHeader, root) && !IsShownInTree(consoleHeader, root),
+                $"only the recommended product has a brand header at {size.Width}x{size.Height}");
+            Check(!IsShownInTree(openPreset, root), $"school entry belongs to maintenance at {size.Width}x{size.Height}");
+            Check(WithinViewport(refresh, root, size) &&
+                  Math.Abs(refresh.TranslatePoint(new Point(), root).Y - tab.TranslatePoint(new Point(), root).Y) < 6 &&
+                  refresh.ToolTip is string lastCheck && lastCheck.Contains("11:40:00"),
+                $"software refresh is in the tab row and the check time is available on demand at {size.Width}x{size.Height}");
+            Check(new[] { switchRole, refresh }.All(button => WithinViewport(button, root, size) &&
+                    button.ActualWidth >= 44 && button.ActualHeight >= 44 && button.Focusable &&
+                    button.Content is Canvas { Width: 20, Height: 20, IsHitTestVisible: false } icon &&
+                    icon.Children.Count == 1 && icon.Children[0] is System.Windows.Shapes.Path { Stroke: not null, Data: not null } &&
+                    VisualTreeHelper.HitTest(button, new Point(6, 6)) is not null),
+                $"both header icons retain their full keyboard and pointer targets at {size.Width}x{size.Height}");
         }
+        Check(AutomationProperties.GetName(switchRole) == "更改用途" &&
+            AutomationProperties.GetHelpText(switchRole).Contains("教室一体机") &&
+            switchRole.ToolTip is string classroomHint && classroomHint.Contains("教室一体机") &&
+            AutomationProperties.GetName(refresh) == "刷新状态" &&
+            AutomationProperties.GetHelpText(refresh).Contains("11:40:00"),
+            "the icon controls expose descriptive names and context");
 
         SetSoftware(null, "1.1.10.4");
         SetConsole(true);
         Check(Bold(software, install) && !Bold(software, primary) && !Bold(console, saveZip) && !Bold(console, cloudZip),
-            "built-in choice keeps visual priority with both sources");
+            "the classroom role gives only its preferred action a solid fill");
+        Check(!Visible(shared), "a healthy headline has no cloud notice or dedicated status row");
+        foreach (var size in new[] { new Size(700, 500), new Size(1024, 640) })
+        {
+            Layout(root, size);
+            Check(WithinViewport(install, root, size) && WithinViewport(primary, root, size) &&
+                  WithinViewport(portable, root, size), $"both product entries remain reachable at {size.Width}x{size.Height}");
+            portable.IsChecked = true;
+            Layout(root, size);
+            Check(IsShownInTree(saveZip, root) && IsShownInTree(cloudZip, root), "the portable entry still exposes both sources");
+            portable.IsChecked = false;
+            Layout(root, size);
+            Shot(root, size, 144, output, "online");
+        }
         SetSoftware("1.1.10.3", "1.1.10.4");
         Check(!Visible(install) && Bold(software, primary) && primary.Content.ToString().Contains("1.1.10.4"),
             "only a newer cloud version is proposed as an update");
@@ -154,7 +237,62 @@ internal static partial class Program
         SetSoftware(null, null, "目录暂不可用。");
         SetConsole(false, "发布站暂不可用。");
 
+        Click(switchRole);
+        Check(classroom.IsChecked == true && Visible(currentClassroom) && Visible(cancelRole) && !confirmRole.IsEnabled,
+            "changing use starts with the saved radio and current-use label");
+        SelectRole(administrator);
+        Check(administrator.IsChecked == true && classroom.IsChecked == false && Visible(roleChooser) &&
+            SoftwareUsePreference.Read(roleFile) == SoftwareUse.Classroom && products.Children[0] == toolsCard,
+            "a new selection remains temporary and does not reorder the software");
+        Layout(root, new Size(700, 500));
+        Check(ChoiceMark(administrator).Visibility == Visibility.Visible &&
+            ((SolidColorBrush)ChoiceMark(administrator).Background).Color == Color.FromRgb(29, 78, 122) &&
+            ChoiceMark(classroom).Visibility == Visibility.Collapsed &&
+            WithinViewport(cancelRole, root, new Size(700, 500)) && WithinViewport(confirmRole, root, new Size(700, 500)),
+            "blue checkmark and both footer actions fit on the change screen");
+        Shot(root, new Size(700, 500), 144, output, "administrator-pending");
+        Click(cancelRole);
+        Check(!Visible(roleChooser) && products.Children[0] == toolsCard &&
+            SoftwareUsePreference.Read(roleFile) == SoftwareUse.Classroom, "cancel keeps the previous use and home");
+        Click(switchRole);
+        Check(classroom.IsChecked == true && administrator.IsChecked == false && !confirmRole.IsEnabled,
+            "a reopened chooser discards the canceled pending choice");
+        SelectRole(administrator);
+        Click(confirmRole);
+        Layout(root, new Size(700, 500));
+        Check(products.Children[0] == console && IsShownInTree(consoleHeader, root) && !IsShownInTree(toolsHeader, root) && Visible(install) &&
+            SoftwareUsePreference.Read(roleFile) == SoftwareUse.Administrator, "administrator choice prioritizes Console and keeps Tools available");
+        Check(Equals(portable.Style, console.FindResource("FeaturedPortableToggle")) && !Bold(software, install),
+            "changing roles transfers the action emphasis to the available Console package");
+        Check(switchRole.ToolTip is string adminHint && adminHint.Contains("学校管理员") &&
+            AutomationProperties.GetHelpText(switchRole).Contains("学校管理员"),
+            "switching to administrator updates the icon tooltip and accessibility context");
+        Check(WithinViewport(install, root, new Size(700, 500)) && WithinViewport(portable, root, new Size(700, 500)),
+            "administrator layout keeps both offline actions on screen");
+        Shot(root, new Size(700, 500), 144, output, "administrator");
+        Layout(root, new Size(1024, 640));
+        Shot(root, new Size(1024, 640), 96, output, "administrator");
+        var reopened = new MainWindow(roleFile);
+        var reopenedSoftware = Part<SoftwareCenterView>(reopened, "SoftwareCenter");
+        Check(!Visible(Part<FrameworkElement>(reopenedSoftware, "RoleChooser")) &&
+            Part<Panel>(reopenedSoftware, "ProductPanel").Children[0] == Part<ConsoleDownloadCard>(reopenedSoftware, "ConsoleCard"),
+            "a reopened app restores the selection without showing first use again");
+
         tabs.SelectedIndex = 1;
+        Layout(root, new Size(700, 500));
+        Check(IsShownInTree(openPreset, root) && WithinViewport(openPreset, root, new Size(700, 500)) && !Visible(presetOptions),
+            "school maintenance begins with the single local setup entry");
+        Check(!IsShownInTree(refresh, root) && IsShownInTree(Part<Button>(shell, "RefreshButton"), root),
+            "school maintenance keeps its own refresh and hides the software refresh");
+        Click(openPreset);
+        Layout(root, new Size(700, 500));
+        Check(Visible(presetOptions) && Visible(create) && Visible(import) && !Visible(workspace),
+            "the school entry reveals both choices in the same window");
+        Shot(root, new Size(700, 500), 144, output, "school-options");
+        Layout(root, new Size(1024, 640));
+        Check(WithinViewport(create, root, new Size(1024, 640)) && WithinViewport(import, root, new Size(1024, 640)),
+            "school access choices remain visible at the wide layout");
+        Shot(root, new Size(1024, 640), 144, output, "school-options");
         Click(create);
         Part<TextBox>(preset, "BackendUrlBox").Text = Origin;
         Part<TextBox>(preset, "SchoolNameBox").Text = "实验学校";
@@ -169,15 +307,39 @@ internal static partial class Program
         Check(Visible(workspace) && Part<TextBox>(preset, "BackendUrlBox").Text == Origin &&
             Part<TextBox>(preset, "SchoolNameBox").Text == "实验学校" && Part<TextBox>(preset, "SchoolCodeBox").Text == "SCH-1",
             "tab switch, fold and resize preserve all three draft fields");
+        var schoolName = Part<TextBox>(preset, "SchoolNameBox");
+        var applyPreset = Part<Button>(preset, "ApplyPresetButton");
+        var exportPreset = Part<Button>(preset, "ExportPresetButton");
+        Set(preset, "_applyingPreset", true);
+        Call(preset, "Render");
+        Check(!schoolName.IsEnabled && !exportPreset.IsEnabled && !applyPreset.IsEnabled &&
+            Equals(applyPreset.Content, "正在交付…"), "in-flight school delivery keeps the selected draft read-only and identifies the active step");
+        Set(preset, "_applyingPreset", false);
+        Call(preset, "Render");
+        Check(schoolName.IsEnabled && exportPreset.IsEnabled && schoolName.Text == "实验学校",
+            "finishing school delivery restores the original draft and download action");
         Layout(root, new Size(700, 500));
+        workspace.BringIntoView();
+        root.UpdateLayout();
         Shot(root, new Size(700, 500), 144, output, "school-draft");
         Click(Part<Button>(preset, "CancelPresetButton"));
-        Check(!Visible(workspace) && Part<TextBox>(preset, "BackendUrlBox").Text.Length == 0, "explicit cancel discards the draft");
+        Check(!Visible(workspace) && !Visible(presetOptions) && Visible(openPreset) &&
+            Part<TextBox>(preset, "BackendUrlBox").Text.Length == 0, "explicit cancel discards the draft and restores the single school entry");
+
+        var blocked = new MainWindow(Path.Combine(roleFile, "unwritable.txt"));
+        var blockedView = Part<SoftwareCenterView>(blocked, "SoftwareCenter");
+        SelectRole(Part<RadioButton>(blockedView, "AdminRoleButton"));
+        Click(Part<Button>(blockedView, "ConfirmUseButton"));
+        Check(Visible(Part<FrameworkElement>(blockedView, "RoleChooser")) && Visible(Part<TextBlock>(blockedView, "UseSaveNotice")) &&
+            SoftwareUsePreference.Read(roleFile) == SoftwareUse.Administrator,
+            "a failed write keeps the selection available for retry and preserves the existing preference");
     }
 
     private static bool Bold(FrameworkElement owner, Button button) =>
         Visible(button) && Equals(button.Style, owner.FindResource("TouchPrimary"));
     private static bool Visible(UIElement part) => part.Visibility == Visibility.Visible;
+    private static double RightEdge(FrameworkElement element, FrameworkElement relative) =>
+        element.TranslatePoint(new Point(element.ActualWidth, 0), relative).X;
     private static bool IsShownInTree(Visual part, Visual root)
     {
         if (!root.IsAncestorOf(part)) return false;
@@ -187,6 +349,8 @@ internal static partial class Program
     }
     private static T Part<T>(FrameworkElement owner, string name) where T : FrameworkElement => (T)owner.FindName(name);
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static void SelectRole(RadioButton card) => card.SetCurrentValue(RadioButton.IsCheckedProperty, true);
+    private static Border ChoiceMark(RadioButton card) => (Border)card.Template.FindName("CheckBadge", card);
     private static void Call(object target, string method) => target.GetType().GetMethod(method, Private).Invoke(target, null);
     private static void Set(object target, string field, object value) => target.GetType().GetField(field, Private).SetValue(target, value);
     private static object New(Type type, params object[] args) =>

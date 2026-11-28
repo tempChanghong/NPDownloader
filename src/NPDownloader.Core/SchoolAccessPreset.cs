@@ -85,6 +85,64 @@ namespace NPDownloader.Core
             Save(draft, Path.Combine(profile, "NPDownloader"));
         }
 
+        public static string ReadDeliveryStatus()
+        {
+            var pending = ReadPending();
+            var published = ReadDevicePreset();
+            bool supported = WindowsLocalSoftware.InstalledToolsSupportProvisioning();
+            if (supported && published is not null && (pending is null || SamePreset(pending, published)))
+                return $"已交付到本机 · {published.SchoolName}。NPEduTools 首次设置可读取。";
+            if (pending is null) return "";
+            if (supported)
+                return $"已暂存 · {pending.SchoolName}。请重新交付给 NPEduTools。";
+            return WindowsLocalSoftware.HasInstalledTools()
+                ? $"已为当前 Windows 账号暂存 · {pending.SchoolName}。当前安装未确认支持跨账号预填。"
+                : $"已暂存 · {pending.SchoolName}。安装支持预填的 NPEduTools 时交付。";
+        }
+
+        public static void UseOnThisDevice(SchoolAccessDraft draft)
+        {
+            draft = Validate(draft);
+            SaveForTools(draft);
+            if (!WindowsLocalSoftware.InstalledToolsSupportProvisioning() || SamePreset(draft, ReadDevicePreset())) return;
+            WindowsLocalSoftware.DeliverSchoolAccess(Encode(draft));
+            if (!SamePreset(draft, ReadDevicePreset()))
+                throw new IOException("未能核对设备级预设，当前配置已暂存。");
+        }
+
+        internal static string? PendingInstallerEnvelope() => ReadPending() is { } draft ? Encode(draft) : null;
+
+        private static SchoolAccessDraft? ReadPending()
+        {
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return profile.Length == 0 ? null : TryRead(Path.Combine(profile, "NPDownloader", DraftName));
+        }
+
+        private static SchoolAccessDraft? ReadDevicePreset()
+        {
+            try
+            {
+                string common = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                if (common.Length == 0) return null;
+                string path = Path.Combine(common, "NPEduTools", "Provisioning", DraftName);
+                return WindowsInstallAccess.IsProtectedFile(path) ? TryRead(path) : null;
+            }
+            catch (Exception error) when (WindowsLocalSoftware.IsMachineError(error)) { return null; }
+        }
+
+        private static SchoolAccessDraft? TryRead(string path)
+        {
+            try { return Read(path); }
+            catch (Exception error) when (WindowsLocalSoftware.IsMachineError(error)) { return null; }
+        }
+
+        private static bool SamePreset(SchoolAccessDraft left, SchoolAccessDraft? right) =>
+            right is not null && left.BackendUrl == right.BackendUrl && left.SchoolName == right.SchoolName &&
+            left.SchoolCode == right.SchoolCode;
+
+        internal static string Encode(SchoolAccessDraft draft) =>
+            Convert.ToBase64String(Serialize(Validate(draft))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
         internal static void Save(SchoolAccessDraft draft, string root)
         {
             draft = Validate(draft);
@@ -97,11 +155,7 @@ namespace NPDownloader.Core
         private static void Write(SchoolAccessDraft draft, string path, bool replace)
         {
             string temporary = Path.Combine(Path.GetDirectoryName(path)!, ".school-access-" + Guid.NewGuid().ToString("N") + ".tmp");
-            var json = new JavaScriptSerializer().Serialize(new
-            {
-                schemaVersion = 1, backendUrl = draft.BackendUrl, schoolName = draft.SchoolName, schoolCode = draft.SchoolCode
-            });
-            byte[] bytes = new UTF8Encoding(false, true).GetBytes(json);
+            byte[] bytes = Serialize(draft);
             bool created = false;
             try
             {
@@ -119,6 +173,12 @@ namespace NPDownloader.Core
             { throw new IOException("保存位置已有同名文件，请另选文件名。"); }
             finally { if (created) File.Delete(temporary); }
         }
+
+        private static byte[] Serialize(SchoolAccessDraft draft) => new UTF8Encoding(false, true).GetBytes(
+            new JavaScriptSerializer().Serialize(new
+            {
+                schemaVersion = 1, backendUrl = draft.BackendUrl, schoolName = draft.SchoolName, schoolCode = draft.SchoolCode
+            }));
 
         private static SchoolAccessDraft Validate(SchoolAccessDraft draft)
         {

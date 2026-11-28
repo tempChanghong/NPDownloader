@@ -1,0 +1,102 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using NPDownloader.Core;
+
+internal static partial class Program
+{
+    private static async Task VerifyLocalUpdateAsync(string home, RSA key, Release old, Release next, Release foreign)
+    {
+        string media = Path.Combine(home, "local-update-removable-media");
+        string install = Path.Combine(home, "school custom Tools location");
+        string cache = Path.Combine(home, "local-update-cache");
+        Directory.CreateDirectory(media);
+        var platform = new LocalPlatform(install, old, next);
+        int networkCalls = 0;
+        HttpMessageHandler Offline()
+        {
+            ++networkCalls;
+            throw new InvalidOperationException("unexpected network transport");
+        }
+        var service = new LocalSoftwareService(null, key.ToXmlString(false), cache, platform, Offline);
+        string path = Path.Combine(media, "maintenance.npupdate.zip");
+        var token = CancellationToken.None;
+        var progress = new CaptureProgress<int>();
+
+        File.WriteAllBytes(path, Bundle(next));
+        Check(service.SupportsLocalUpdate && (await service.PreviewLocalUpdateAsync(path, Old, progress, token)).Preview == null &&
+            platform.InstallRequests == 0, "local upgrade accepted without a registered install");
+        platform.SeedRegisteredInstallation();
+        string binding = Path.Combine(install, "school-binding-fixture.json");
+        const string originalBinding = "{\"schoolId\":\"school-A\",\"bindingId\":\"screen-B\"}";
+        File.WriteAllText(binding, originalBinding);
+        Check((await service.ReadLocalAsync(token)).InstalledVersion == Old, "fixture legacy install must be recognized");
+
+        foreach (byte[] rejected in new[] { Bundle(old), Bundle(foreign), new byte[] { 1, 2, 3 } })
+        {
+            File.WriteAllBytes(path, rejected);
+            var result = await service.PreviewLocalUpdateAsync(path, Old, progress, token);
+            Check(result.Preview == null && platform.InstallRequests == 0 &&
+                Directory.GetDirectories(cache, "import-*").Length == 0, "invalid or same-version local ZIP left a stage or was offered");
+        }
+
+        File.WriteAllBytes(path, Bundle(next));
+        using (var archive = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            archive.GetEntry("setup.exe").Delete();
+            using var writer = new StreamWriter(archive.CreateEntry("setup.exe").Open());
+            writer.Write("tampered Setup content");
+        }
+        Check((await service.PreviewLocalUpdateAsync(path, Old, progress, token)).Preview == null &&
+            platform.InstallRequests == 0, "tampered setup reached a preview");
+
+        File.WriteAllBytes(path, Bundle(next));
+        using (var canceled = new CancellationTokenSource())
+        {
+            canceled.Cancel();
+            Check((await service.PreviewLocalUpdateAsync(path, Old, progress, canceled.Token)).Preview == null,
+                "canceled import provided a preview");
+        }
+        var preview = (await service.PreviewLocalUpdateAsync(path, Old, progress, token)).Preview;
+        Check(preview?.InstalledVersion == Old && preview.TargetVersion == New && preview.FileName == Path.GetFileName(path) &&
+            platform.InstallRequests == 0, "preview changed the machine or exposed the wrong versions");
+        preview.Dispose();
+        Check(!(await service.InstallLocalUpdateAsync(preview, token)).Succeeded &&
+            Directory.GetDirectories(cache, "import-*").Length == 0 && platform.InstallRequests == 0,
+            "discarded staging could be confirmed");
+
+        preview = (await service.PreviewLocalUpdateAsync(path, Old, progress, token)).Preview;
+        string staging = Directory.GetDirectories(cache, "import-*")[0];
+        var alternate = new Release(Path.Combine(home, "local-update-other-signed-release"), New, key, extra: false);
+        foreach (string member in new[] { "release.manifest", "release.sig", "setup.exe" })
+            File.Copy(Path.Combine(alternate.Folder, member), Path.Combine(staging, member), overwrite: true);
+        Check(!(await service.InstallLocalUpdateAsync(preview, token)).Succeeded && platform.InstallRequests == 0,
+            "another signed release with the same version replaced the one confirmed");
+
+        preview = (await service.PreviewLocalUpdateAsync(path, Old, progress, token)).Preview;
+        platform.Blocked = true;
+        Check(!(await service.InstallLocalUpdateAsync(preview, token)).Succeeded && platform.InstallRequests == 0,
+            "local upgrade bypassed the busy check at confirmation");
+        platform.Blocked = false;
+        preview = (await service.PreviewLocalUpdateAsync(path, Old, progress, token)).Preview;
+        File.Delete(path);
+        Directory.Delete(media);
+        var upgraded = await service.InstallLocalUpdateAsync(preview, token);
+        Check(upgraded.Succeeded && platform.InstallRequests == 1 && platform.LocksVerified &&
+            (await service.ReadLocalAsync(token)).InstalledVersion == New && File.ReadAllText(binding) == originalBinding,
+            "offline completion lost the custom install, binding fixture, Windows marker or target verification: " + upgraded.Message);
+        Check(!(await service.InstallLocalUpdateAsync(preview, token)).Succeeded && platform.InstallRequests == 1 &&
+            Directory.GetDirectories(cache, "import-*").Length == 0 && networkCalls == 0,
+            "local update retried or used the network");
+        Directory.CreateDirectory(media);
+        File.WriteAllBytes(path, Bundle(old));
+        Check((await service.PreviewLocalUpdateAsync(path, New, progress, token)).Preview == null &&
+            platform.InstallRequests == 1 && File.ReadAllText(binding) == originalBinding,
+            "a signed downgrade reappeared as an installable update");
+        Console.WriteLine("PASS removable-media update: pinned signature, staged consent, same install, one native handoff and zero HTTP.");
+    }
+}

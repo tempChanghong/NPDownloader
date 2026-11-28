@@ -1,0 +1,42 @@
+<UserControl x:Class="NPDownloader.App.ManagedUninstallPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.AutomationId="ManagedUninstallPanel">
+  <StackPanel Margin="0,10,0,0">
+    <TextBlock Text="学校卸载验证" FontSize="17" FontWeight="SemiBold" Foreground="#133D2E" />
+    <Border x:Name="PolicySummary" Margin="0,8,0,0" Style="{DynamicResource InlineActionSection}">
+      <StackPanel>
+        <TextBlock x:Name="TargetLine" FontWeight="SemiBold" Foreground="#243C32" TextWrapping="Wrap" />
+        <TextBlock x:Name="FactorLine" Margin="0,4,0,0" Foreground="#4E635B" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+    <StackPanel x:Name="PasswordFields" Margin="0,8,0,0">
+      <Label x:Name="PasswordLabel" Content="本班口令" Padding="0,0,0,4" Target="{Binding ElementName=PasswordInput}" />
+      <PasswordBox x:Name="PasswordInput" MinHeight="44" MaxLength="128" VerticalContentAlignment="Center" Padding="12,0"
+                   MaxWidth="310" HorizontalAlignment="Left" MinWidth="190"
+                   AutomationProperties.LabeledBy="{Binding ElementName=PasswordLabel}">
+        <PasswordBox.Template>
+          <ControlTemplate TargetType="PasswordBox">
+            <Border x:Name="Field" CornerRadius="8" BorderBrush="#B8CFC4" BorderThickness="1"
+                    Padding="{TemplateBinding Padding}" Background="#FFFFFF">
+              <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Field" Property="BorderBrush" Value="#17664C" />
+                <Setter TargetName="Field" Property="BorderThickness" Value="2" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </PasswordBox.Template>
+      </PasswordBox>
+    </StackPanel>
+    <TextBlock x:Name="MessageLine" Margin="0,8,0,0" Foreground="#4E635B" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    <WrapPanel Margin="0,10,0,0" HorizontalAlignment="Right">
+      <Button x:Name="CancelButton" Content="取消" Style="{DynamicResource TouchAction}" Margin="0,0,8,0"
+              MinHeight="44" Click="CancelClicked" />
+      <Button x:Name="VerifyButton" Content="验证并卸载" Style="{DynamicResource TouchPrimary}"
+              MinHeight="44" Click="VerifyClicked" />
+    </WrapPanel>
+  </StackPanel>
+</UserControl>

@@ -37,17 +37,50 @@ namespace NPDownloader.App
         private bool _checkingConsent;
         private bool _receiptExpanded;
         private Guid? _receiptPlanId;
+        private readonly bool _offlineDebug;
 
-        public MainWindow() : this(SoftwareUsePreference.UserFile()) { }
+        public MainWindow() : this(OfflineDebugRequested
+            ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vs-profile", "software-use-v1.txt")
+            : SoftwareUsePreference.UserFile(), OfflineDebugRequested) { }
 
-        internal MainWindow(string? preferenceFile)
+        internal MainWindow(string? preferenceFile) : this(preferenceFile, false) { }
+
+        private static bool OfflineDebugRequested
         {
+            get
+            {
+#if DEBUG
+                return Array.IndexOf(Environment.GetCommandLineArgs(), "--vs-offline-ui") >= 0;
+#else
+                return false;
+#endif
+            }
+        }
+
+        private MainWindow(string? preferenceFile, bool offlineDebug)
+        {
+            _offlineDebug = offlineDebug;
             InitializeComponent();
             SoftwareCenter.HeaderStateChanged += RenderSoftwareHeader;
             SoftwareCenter.LoadUse(preferenceFile);
             _poll.Tick += async (_, _) => await ReadAsync();
-            Loaded += (_, _) => SoftwareCenter.Initialize(CreateLocalSoftwareService(),
-                new ConsoleDownloadService(ReleaseAddresses.ConsoleManifest(Setting("ConsoleReleaseManifestUri")), ReadPublisherKey()));
+#if DEBUG
+            if (_offlineDebug)
+            {
+                Title = "NPDownloader · 离线界面调试";
+                SchoolPresetCard.IsEnabled = RefreshButton.IsEnabled = false;
+                SidebarDevice.Text = "离线界面调试";
+                LastCheck.Text = "未连接教室后台";
+                Loaded += (_, _) => SoftwareCenter.Initialize(
+                    OfflineDebugSoftware.Tools(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vs-profile", "cache")),
+                    OfflineDebugSoftware.Console());
+            }
+            else
+#endif
+            {
+                Loaded += (_, _) => SoftwareCenter.Initialize(CreateLocalSoftwareService(),
+                    new ConsoleDownloadService(ReleaseAddresses.ConsoleManifest(Setting("ConsoleReleaseManifestUri")), ReadPublisherKey()));
+            }
             Closing += (_, args) =>
             {
                 if (SoftwareCenter.IsChangingInstallation) args.Cancel = true;
@@ -63,8 +96,9 @@ namespace NPDownloader.App
 
         private async void DownloaderTabChanged(object sender, SelectionChangedEventArgs args)
         {
-            if (!ReferenceEquals(args.Source, DownloaderTabs) || !IsLoaded) return;
+            if (_offlineDebug || !ReferenceEquals(args.Source, DownloaderTabs) || !IsLoaded) return;
             if (DownloaderTabs.SelectedIndex != 1) { _poll.Stop(); return; }
+            SchoolPresetCard.RefreshSavedPreset();
             _poll.Start();
             await ReadAsync();
         }
@@ -104,10 +138,9 @@ namespace NPDownloader.App
 
         private static LocalSoftwareService CreateLocalSoftwareService()
         {
-
             string cacheRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "NPDownloader", "SoftwareCenter", "cache");
-            return new LocalSoftwareService(Setting("LocalSoftwareCatalogUri"), ReadPublisherKey(), cacheRoot);
+            return new LocalSoftwareService(ReleaseAddresses.ToolsCatalog(Setting("LocalSoftwareCatalogUri")), ReadPublisherKey(), cacheRoot);
         }
 
         private static string? ReadPublisherKey()
@@ -127,7 +160,7 @@ namespace NPDownloader.App
 
         private async Task ReadAsync()
         {
-            if (_reading || _consenting) return;
+            if (_offlineDebug || _reading || _consenting) return;
             var token = _lifetime.Token;
             _reading = true;
             RenderStatus();

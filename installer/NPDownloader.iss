@@ -1,4 +1,4 @@
-#if VER < EncodeVer(7, 1, 0)
+﻿#if VER < EncodeVer(7, 1, 0)
   #error Inno Setup 7.1.0 or newer is required
 #endif
 #ifndef PayloadRoot
@@ -90,6 +90,8 @@ chinesesimplified.ActiveUpdate=本机还有未完成的升级。请先使用现�
 english.ActiveUpdate=This computer has an unfinished update. Use the existing NPDownloader to complete recovery before trying again.
 chinesesimplified.AlreadyRegistered=本机已有 NPDownloader 卸载登记。确认无需恢复后，请在 Windows 的已安装应用中核对，再使用现有卸载入口。
 english.AlreadyRegistered=NPDownloader already has an uninstall entry. When recovery is complete, check Windows Installed Apps and use the existing uninstaller if needed.
+chinesesimplified.RegistrationUnavailable=无法取得 Windows 卸载登记所需权限。本次安装尚未复制文件，请联系管理员核对安装权限。
+english.RegistrationUnavailable=Windows did not grant access to create the uninstall entry. Setup has not copied any files. Ask your administrator to check the installation permissions.
 chinesesimplified.ExistingFolder=安装位置已存在同名目录。本次将保留其中的文件，请先核对原来的部署方式。
 english.ExistingFolder=A folder already exists at the installation path. Setup will preserve its files. Check how it was originally deployed.
 
@@ -127,12 +129,15 @@ const
   ReadAccess = $80000000;
   OpenExisting = 3;
   NormalAttribute = $80;
+  CreateSubKeyAccess = $4;
+  RegistryView64 = $100;
+  UninstallParent = 'Software\Microsoft\Windows\CurrentVersion\Uninstall';
 #ifdef InstallerTestId
   RegistrationRoot = HKEY_CURRENT_USER;
-  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#ProductId}_is1';
+  UninstallKey = UninstallParent + '\{#ProductId}_is1';
 #else
   RegistrationRoot = HKEY_LOCAL_MACHINE;
-  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{57A6ECBB-5785-4E4C-AA24-AE1FC884FD35}_is1';
+  UninstallKey = UninstallParent + '\{57A6ECBB-5785-4E4C-AA24-AE1FC884FD35}_is1';
 #endif
 
 var
@@ -145,6 +150,10 @@ function OpenWorkerLock(const Name: String; Access, Shared: Cardinal; Security: 
   external 'CreateFileW@kernel32.dll stdcall';
 function ReleaseHandle(Handle: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
+function OpenRegistrationKey(Key: THandle; const SubKey: String; Options, Access: Cardinal; var Opened: THandle): Longint;
+  external 'RegOpenKeyExW@advapi32.dll stdcall';
+function CloseRegistrationKey(Key: THandle): Longint;
+  external 'RegCloseKey@advapi32.dll stdcall';
 
 function SafePath(Path: String; WantDirectory: Boolean; var Exists: Boolean): Boolean;
 var Attributes: Cardinal;
@@ -227,6 +236,30 @@ begin
   Result := '';
 end;
 
+function CanCreateRegistration: Boolean;
+var KeyPath: String;
+    Opened: THandle;
+    Status: Longint;
+begin
+  Result := False;
+  KeyPath := UninstallParent;
+  { A fresh user profile may not have the Uninstall key yet. Check its nearest existing parent. }
+  while KeyPath <> '' do begin
+    Status := OpenRegistrationKey(RegistrationRoot, KeyPath, 0, CreateSubKeyAccess or RegistryView64, Opened);
+    if Status = 0 then begin
+      CloseRegistrationKey(Opened);
+      Result := True;
+      Exit;
+    end;
+    if (Status <> MissingFile) and (Status <> MissingPath) then begin
+      Log('NPDownloader cannot open registration parent ' + KeyPath + ' for subkey creation (Win32 ' +
+        IntToStr(Status) + ').');
+      Exit;
+    end;
+    KeyPath := ExtractFileDir(KeyPath);
+  end;
+end;
+
 function Preflight(Installing: Boolean): String;
 var Actual, Expected: String;
     Exists: Boolean;
@@ -245,7 +278,9 @@ begin
     if RegKeyExists(RegistrationRoot, UninstallKey) then
       Result := CustomMessage('AlreadyRegistered')
     else if Exists then
-      Result := CustomMessage('ExistingFolder');
+      Result := CustomMessage('ExistingFolder')
+    else if not CanCreateRegistration then
+      Result := CustomMessage('RegistrationUnavailable');
   end;
 end;
 

@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "离线界面": {
+      "commandName": "Project",
+      "commandLineArgs": "--vs-offline-ui"
+    },
+    "本机联调": {
+      "commandName": "Project"
+    }
+  }
+}

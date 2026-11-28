@@ -38,8 +38,8 @@
     </ResourceDictionary>
   </UserControl.Resources>
 
-  <Border Background="White" BorderBrush="{StaticResource CardBorder}"
-          BorderThickness="1" CornerRadius="10" Padding="18,14">
+  <Border Background="#FAFCFA" BorderBrush="#DCE6E0"
+          BorderThickness="1" CornerRadius="10" Padding="16,12">
     <StackPanel>
       <Grid x:Name="CardHeaderGrid">
         <Grid.ColumnDefinitions>
@@ -51,30 +51,47 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel x:Name="InfoPanel" Grid.Row="0" Grid.Column="0" Margin="0,0,16,0">
+        <StackPanel x:Name="InfoPanel" Grid.Row="0" Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
           <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock Text="学校接入" FontSize="17" FontWeight="SemiBold"
-                       VerticalAlignment="Center" Margin="0,0,10,3" />
+            <TextBlock Text="学校接入" FontSize="15" FontWeight="SemiBold"
+                       VerticalAlignment="Center" Margin="0,0,8,2" />
             <TextBlock Text="可选" Margin="0,0,10,2" VerticalAlignment="Center" Foreground="#52655A" FontSize="12" FontWeight="SemiBold"
                          AutomationProperties.AutomationId="SchoolPresetOptionalBadge" />
+            <TextBlock Foreground="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center"
+                       TextWrapping="Wrap" Margin="0,0,0,2" Text="预填本校接入信息" />
           </WrapPanel>
-          <TextBlock Margin="0,4,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap" LineHeight="20"
-                     Text="新建或导入 .np-school.json 供 NPEduTools 引导读取，不执行配对，无需密码。" />
+          <TextBlock x:Name="SavedPresetStatus" Margin="0,4,0,0" Foreground="#17664C" FontSize="13"
+                     FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed"
+                     AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="SavedPresetStatus" />
         </StackPanel>
 
         <WrapPanel x:Name="ActionPanel" Grid.Row="0" Grid.Column="1" Orientation="Horizontal"
                    VerticalAlignment="Center" HorizontalAlignment="Right">
           <Button x:Name="ContinuePresetButton" Style="{StaticResource TouchPrimary}" Content="继续编辑"
-                  Margin="0,0,8,6" Click="ContinuePresetClicked" Visibility="Collapsed"
+                  Margin="0,0,8,0" Click="ContinuePresetClicked" Visibility="Collapsed"
                   AutomationProperties.AutomationId="SchoolPresetContinueButton" />
-          <Button x:Name="CreatePresetButton" Style="{StaticResource TouchPrimary}" Content="新建配置"
-                  Margin="0,0,8,6" Click="CreatePresetClicked"
-                  AutomationProperties.AutomationId="SchoolPresetCreateButton" />
-          <Button x:Name="ImportPresetButton" Style="{StaticResource TouchAction}" Content="导入配置"
-                  Margin="0,0,0,6" Click="ImportPresetClicked"
-                  AutomationProperties.AutomationId="SchoolPresetImportButton" />
+          <Button x:Name="OpenPresetOptionsButton" Style="{StaticResource QuietAction}" Content="打开设置"
+                  Click="OpenPresetOptionsClicked"
+                  AutomationProperties.AutomationId="SchoolPresetOpenOptionsButton" />
         </WrapPanel>
       </Grid>
+
+      <Border x:Name="PresetOptionsPanel" Style="{StaticResource InlineActionSection}" Margin="0,10,0,0" Visibility="Collapsed"
+              AutomationProperties.AutomationId="SchoolPresetOptionsPanel">
+        <StackPanel>
+          <TextBlock Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap" LineHeight="19"
+                     Text="新建或导入 .np-school.json 供 NPEduTools 引导读取，不执行配对，无需密码。" />
+          <WrapPanel Orientation="Horizontal" Margin="0,10,0,0">
+            <Button x:Name="CreatePresetButton" Style="{StaticResource TouchPrimary}" Content="新建配置"
+                    Margin="0,0,8,6" Click="CreatePresetClicked"
+                    AutomationProperties.AutomationId="SchoolPresetCreateButton" />
+            <Button x:Name="ImportPresetButton" Style="{StaticResource TouchAction}" Content="导入配置"
+                    Margin="0,0,0,6" Click="ImportPresetClicked"
+                    AutomationProperties.AutomationId="SchoolPresetImportButton" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
 
       <Border x:Name="WorkspacePanel" Style="{StaticResource InlineActionSection}" Margin="0,12,0,0" Visibility="Collapsed">
         <StackPanel>
@@ -117,7 +134,7 @@
           </StackPanel>
 
           <WrapPanel Orientation="Horizontal" Margin="0,12,0,0">
-            <Button x:Name="ApplyPresetButton" Style="{StaticResource TouchAction}" Content="用于设置 NPEduTools"
+            <Button x:Name="ApplyPresetButton" Style="{StaticResource TouchAction}" Content="用于本机"
                     Margin="0,0,8,6" Click="ApplyPresetClicked"
                     AutomationProperties.AutomationId="SchoolPresetApplyButton" />
             <Button x:Name="ExportPresetButton" Style="{StaticResource TouchPrimary}" Content="导出配置文件"

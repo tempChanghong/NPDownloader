@@ -41,6 +41,10 @@ NPDownloader 安装在教室端 Windows 大屏上，与本机 NPEduTools 同机�
 
 ## 开发验证
 
+用 Visual Studio 2026 打开 [NPDownloader.slnx](NPDownloader.slnx)，选 **Debug** 和 **NPDownloader · 离线界面**，按 **F5**。使用「.NET 桌面开发」工作负载及 .NET Framework 4.8 目标包。界面在标准 Windows 用户下运行，适合在 `MainWindow`、`SoftwareCenterView` 或 `ConsoleDownloadCard` 下断点。用途选择保存在 App 的 Debug 输出目录下的 `vs-profile`；清理该目录可重现首次启动。
+
+离线调试可以检查主窗、用途选择、软件卡布局和换页，使用空的本机软件清单，跳过发行站、真实安装登记、教室 Host 和学校预设交付。需要排查本机状态或对接发行目录时，从同一启动列表显式选择 **NPDownloader · 本机联调**。该入口使用正常应用行为。实际安装、更新和卸载测试仍使用下文的隔离 Windows 流程。
+
 ```powershell
 dotnet build NPDownloader.slnx -c Release
 ./tests/NPDownloader.Core.Tests/bin/Release/net48/NPDownloader.Core.Tests.exe
@@ -48,5 +52,7 @@ dotnet build NPDownloader.slnx -c Release
 ./tests/Test-PilotCatalog.ps1
 ./tests/Test-SignedInnoUpdate.ps1 -IsccPath $iscc
 ```
+
+首装回归默认只编译专用夹具。在独立 Windows 测试客机内加 `-RunInIsolatedWindows`，执行干净安装、卸载登记、再次安装保护和卸载。测试保留 Windows 安全检查，使用客机的标准程序启动流程。结果状态 `COMPILED` 表示只完成编译，`PASSED` 才表示运行用例通过。
 
 发行目录测试使用本地 NPClassworksKV 的目录读取器。安装演练在临时目录中使用专用测试载荷，核对从 1.1.10.0 迁移到 1.1.10.1、再升级到 1.1.10.2 以及失败恢复。可加 `-OutputDirectory` 指定一个新目录，保留用于复核的 ZIP、公钥和示例目录。演练包只用于本地测试。实际教室的配对、课堂占用与课后升级仍需试点验收。

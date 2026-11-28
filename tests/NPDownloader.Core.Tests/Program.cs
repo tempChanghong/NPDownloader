@@ -142,6 +142,7 @@ internal static partial class Program
                 VerifyOfflineCombinationAsync(home, key.ToXmlString(false), old, next, foreign).GetAwaiter().GetResult();
                 VerifyConsoleDownloadRetryAsync(home).GetAwaiter().GetResult();
                 VerifyToolsDownloadRetryAsync(home, key.ToXmlString(false), old, next).GetAwaiter().GetResult();
+                VerifyLocalUpdateAsync(home, key, old, next, foreign).GetAwaiter().GetResult();
                 VerifySchoolAccessPreset(home);
                 Reject(() => verifier.Verify(foreign.Folder).Dispose(), "accepted foreign key");
                 using (var trusted = verifier.Verify(old.Folder))

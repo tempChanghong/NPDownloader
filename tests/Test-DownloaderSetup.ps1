@@ -1,8 +1,18 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$IsccPath)
+param(
+    [Parameter(Mandatory)][string]$IsccPath,
+    [switch]$RunInIsolatedWindows
+)
 
 $ErrorActionPreference = 'Stop'
+if ($RunInIsolatedWindows) {
+    $computer = Get-CimInstance Win32_ComputerSystem
+    $environment = "$($computer.Manufacturer) $($computer.Model)"
+    if ($environment -notmatch '(?i)VMware|Virtual Machine|VirtualBox|Parallels|QEMU|KVM|HVM domU|Xen') {
+        throw 'Installation tests require a dedicated Windows guest. This host can compile the fixture without launching it.'
+    }
+}
 $repo = Split-Path $PSScriptRoot -Parent
 $id = [guid]::NewGuid().ToString('N')
 $fixture = [IO.Directory]::CreateTempSubdirectory('npdownloader-setup-test-').FullName
@@ -16,7 +26,9 @@ $shortcut = Join-Path $fixture 'StartMenu/NPDownloader.lnk'
 $names = @('NPDownloader.exe', 'NPDownloader.exe.config', 'NPDownloader.Worker.exe',
     'NPDownloader.Worker.exe.config', 'NPDownloader.Core.dll')
 $checks = [Collections.Generic.List[string]]::new()
-$result = [ordered]@{status='RUNNING'; scope='unique HKCU fixture and user temporary directory'; checks=@(); error=$null}
+$scope = if ($RunInIsolatedWindows) { 'isolated Windows guest; unique HKCU entry and temporary directory' }
+    else { 'compile only; fixture executables are not launched' }
+$result = [ordered]@{status='RUNNING'; scope=$scope; checks=@(); exitMismatch=$null; error=$null}
 $running = $null
 
 function Check([string]$Name, [bool]$Condition) {
@@ -33,12 +45,17 @@ function Execute([string]$File, [string]$Case, [int]$Expected, [string]$Director
     $process = Start-Process -FilePath $File -ArgumentList $params -WindowStyle Hidden -PassThru
     try {
         if (-not $process.WaitForExit(60000)) {
-            $process.Kill()
+            $process.Kill($true)
             $process.WaitForExit()
             throw "Fixture timed out: $Case. Log: $log"
         }
         $process.Refresh()
-        Check "$Case exit code $Expected" ($process.ExitCode -eq $Expected)
+        $actual = $process.ExitCode
+        if ($actual -ne $Expected) {
+            $result.exitMismatch = [ordered]@{case=$Case; expected=$Expected; actual=$actual; log=$log}
+            throw "Unexpected exit for ${Case}. Expected $Expected, got $actual. Inno log: $log"
+        }
+        Check "$Case exit code $Expected" $true
         if ($Message) { Check "$Case rejected for the expected reason" ([IO.File]::ReadAllText($log).Contains($Message)) }
     }
     finally { $process.Dispose() }
@@ -66,6 +83,11 @@ try {
     & $IsccPath @compilerArgs
     Check 'inert installer compiled' ($LASTEXITCODE -eq 0)
     $setup = Join-Path $output 'NPDownloader-1.2.3.4-win-x64-setup.exe'
+    Check 'compiled installer exists' ([IO.File]::Exists($setup))
+    if (!$RunInIsolatedWindows) {
+        $result.status = 'COMPILED'
+        return
+    }
 
     $wrong = Join-Path $fixture 'wrong-target'
     Execute $setup 'wrong-directory' 7 $wrong 'NPDownloader 只能使用固定安装目录'

@@ -43,6 +43,38 @@ namespace NPDownloader.Core
                 Extract(file, staging, release.Bytes, token);
             }, recheckArchive: true);
 
+        internal string StageLocal(string archive, IProgress<int> progress, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            using var source = File.Open(archive, FileMode.Open, FileAccess.Read, FileShare.Read);
+            long bytes = source.Length;
+            if (bytes <= 0 || bytes > (4L << 30)) throw new UpdateException("INVALID_PACKAGE");
+            string stage = FileSafety.Member(_root, "import-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(stage);
+            try
+            {
+                using var directories = new WindowsFileLease(stage);
+                Extract(source, stage, bytes, token, progress);
+                return stage;
+            }
+            catch (InvalidDataException)
+            {
+                DiscardLocal(stage);
+                throw new UpdateException("INVALID_PACKAGE");
+            }
+            catch
+            {
+                DiscardLocal(stage);
+                throw;
+            }
+        }
+
+        internal static void DiscardLocal(string directory)
+        {
+            try { RemoveDownload(directory); }
+            catch (Exception error) when (WindowsLocalSoftware.IsMachineError(error)) { }
+        }
+
         private async Task<string> PrepareCoreAsync(string version, string hash, bool replaceInvalidCache,
             CancellationToken token, Func<string, Task> stage, bool recheckArchive = false)
         {
@@ -126,7 +158,8 @@ namespace NPDownloader.Core
             Extract(file, directory, archiveBytes, token);
         }
 
-        internal static void Extract(Stream file, string directory, long archiveBytes, CancellationToken token = default)
+        internal static void Extract(Stream file, string directory, long archiveBytes, CancellationToken token = default,
+            IProgress<int> progress = null)
         {
             // A release bundle contains one already-compressed installer and two small signature files.
             using (var zip = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true))
@@ -134,6 +167,7 @@ namespace NPDownloader.Core
                 var remaining = new Dictionary<string, long>(StringComparer.Ordinal)
                     { ["release.manifest"] = 2048, ["release.sig"] = 1024, ["setup.exe"] = Math.Min(4L << 30, archiveBytes + (16L << 20)) };
                 if (zip.Entries.Count != remaining.Count) throw new UpdateException("INVALID_PACKAGE");
+                int lastPercent = 0;
                 foreach (var entry in zip.Entries)
                 {
                     if (!remaining.TryGetValue(entry.FullName, out var limit) || entry.Length <= 0 || entry.Length > limit)
@@ -148,6 +182,11 @@ namespace NPDownloader.Core
                             token.ThrowIfCancellationRequested();
                             if ((stored += count) > entry.Length) throw new UpdateException("INVALID_PACKAGE");
                             output.Write(buffer, 0, count);
+                            if (progress != null && entry.FullName == "setup.exe")
+                            {
+                                int percent = (int)(stored * 100 / entry.Length);
+                                if (percent != lastPercent) { progress.Report(percent); lastPercent = percent; }
+                            }
                         }
                         if (stored != entry.Length) throw new UpdateException("INVALID_PACKAGE");
                     }

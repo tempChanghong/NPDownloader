@@ -42,14 +42,17 @@ try {
     foreach ($name in @('NPDownloader.exe','NPDownloader.exe.config')) {
         Copy-Item -LiteralPath (Join-Path $build "ui/$name") -Destination $output -ErrorAction Stop
     }
-    if ($catalog -or $consoleManifest) {
+    $overrides = @{}
+    if ($PSBoundParameters.ContainsKey('SoftwareCatalogUri')) { $overrides.LocalSoftwareCatalogUri = $catalog }
+    if ($PSBoundParameters.ContainsKey('ConsoleReleaseManifestUri')) { $overrides.ConsoleReleaseManifestUri = $consoleManifest }
+    if ($overrides.Count) {
         $configPath = Join-Path $output 'NPDownloader.exe.config'
         $config = [xml](Get-Content -LiteralPath $configPath -Raw)
-        foreach ($entry in @{LocalSoftwareCatalogUri=$catalog; ConsoleReleaseManifestUri=$consoleManifest}.GetEnumerator()) {
-            if (!$entry.Value) { continue }
+        foreach ($entry in $overrides.GetEnumerator()) {
             $setting = $config.SelectSingleNode("/configuration/appSettings/add[@key='$($entry.Key)']")
             if (!$setting) { throw "Application configuration missing $($entry.Key)." }
-            $setting.SetAttribute('value', $entry.Value.AbsoluteUri)
+            $value = if ($entry.Value) { $entry.Value.AbsoluteUri } else { 'disabled' }
+            $setting.SetAttribute('value', $value)
         }
         $config.Save($configPath)
     }

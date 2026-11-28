@@ -2,18 +2,26 @@
 
 NPDownloader 在教室 Windows 大屏默认打开「NP 软件」。NPEduTools 可在本机下载、安装、手动更新和卸载。学校管理员可保存 NPEduConsole 的 Windows x64 便携 ZIP。两条下载路径均无需连接学校 KV。原「学校维护」单独保留。
 
-## 配置试点目录
+## 云端发行地址
 
-使用独立测试签名材料构建候选时，给 `New-DownloaderSetup.ps1` 增加 `-SoftwareCatalogUri`，传入发布方提供的固定 HTTPS 目录地址。便携构建也可将这个参数传给 `Publish-Downloader.ps1`。构建过程把发布证书的公钥嵌入 NPDownloader 和 Worker，把目录地址写入程序配置。签名私钥留在发行端。
+标准构建从 R2 自定义域名直接读取两个公开目录。学校设备无需登录，也无需配置 S3 凭据或经学校 KV 转发。目录尚未上传或已撤下时，软件中心只显示现有的本机与内置来源。连接失败时仍提示网络问题。
 
-目录沿用 `New-PilotCatalog.ps1` 的 `releases` 格式，包含四段版本、HTTPS 下载地址、SHA-256 和字节数。每项指向由 `New-ReleaseBundle.ps1` 生成的 NPEduTools Windows x64 签名包。目录配置和证书可以在隔离试点独立提供，也可使用正常的发行方静态下载服务。
+| 软件 | 默认地址 |
+| --- | --- |
+| NPEduTools | [npedutools/software.json](https://storage.newfires.top/npedutools/software.json) |
+| NPEduConsole | [npeduconsole/console-release.json](https://storage.newfires.top/npeduconsole/console-release.json) |
 
-构建时传入 `-ConsoleReleaseManifestUri` 指向学校部署方的固定 HTTPS `console-release.json`。该清单和 Windows x64 ZIP 必须位于同一个发行目录，可复用学校网页的 `/downloads/npeduconsole/`。软件中心从清单读取版本、文件名、大小和 SHA-256，校验同目录 ZIP 后保存，保留 Internet 来源标记。该路径由 HTTPS 发行地址提供信任，SHA-256 用于内容核对。
+Tools 目录使用 `New-PilotCatalog.ps1` 的 `releases` 格式，包含四段版本、HTTPS 下载地址、SHA-256 和字节数。使用 `New-ReleaseBundle.ps1` 生成已签名的 Windows x64 包。向 R2 发布时，生成目录可使用 `-BaseUri https://storage.newfires.top/npedutools/`。构建过程把发行证书的公钥嵌入 NPDownloader 和 Worker。签名私钥留在发行端。
+
+Console 目录须以 `console-release.json` 命名。清单与其声明的 Windows x64 ZIP 放在同一发行目录。软件下载时使用 HTTPS、核对 ZIP 的字节数和 SHA-256，并保留 Internet 来源标记。
+
+需要独立试点或校方镜像时，可向 `New-DownloaderSetup.ps1` 或 `Publish-Downloader.ps1` 分别传入 `-SoftwareCatalogUri` 和 `-ConsoleReleaseManifestUri` 覆盖地址。给任一参数传空字符串，会在生成的配置中写入 `disabled` 以关闭该来源。安装升级时保留本机原配置。新版读取旧配置的空值时会采用默认 R2 地址，自定义地址和 `disabled` 按原值生效。离线组合仍可内置两款软件，云端目录在网络可用时提供后续更新。
 
 ## 现场操作
 
 - 「仅下载安装包」验签后另存原安装器，保留 Windows 的 Internet 来源标记。相同路径的既有文件会保留。下载完成时，界面仍显示原有安装状态。
-- 「下载安装」和「更新」进入 NPEduTools 原安装程序。更新沿原登记的安装目录。安装器退出后重新读取 Windows 安装登记并核对签名清单与落盘文件。
+- 「安装内置版」「下载安装」和「更新」跳过 NPEduTools 安装向导，等待授权、安装和核对结果均显示在 NPDownloader 主窗。Windows 的管理员授权与安全检查照常执行。首装采用默认目录，更新沿用原登记目录。安装器退出后，软件中心核对 Windows 安装登记、签名清单和落盘文件。取消或失败后由用户明确选择是否重试。
+- 断网时，在已安装的 NPEduTools 卡片选择「更多 → 从本地更新包安装…」，从 U 盘或本地磁盘选择发布方签名的 `.npupdate.zip`。界面显示当前版本、目标版本和文件名后，可拔掉 U 盘再确认安装。只接受更高版本。确认安装沿用 Windows 登记的原目录，不重新写入学校接入预设。Windows 安全检查、管理员确认和安装后验证照常执行。
 - 「卸载」经本机确认后使用该安装登记的卸载器。安装或卸载涉及 Windows 授权时，使用正常提示。程序或后台仍占用时，请保存工作并从托盘完整退出。软件中心保留原安装器的守护检查。
 - 软件目录离线时仍读取本机登记，并允许符合条件的本机打开与卸载。已运行的未登记便携副本或不完整的安装登记会提示现场核对。关闭中的便携文件不纳入安装盘点。
 
@@ -49,7 +57,7 @@ Downloader 把下载的真实 HTTPS 地址交给 Windows 附件管理器，沿�
 
 ### 学校接入预配置
 
-学校管理员可在 NPEduConsole 的「教室设备 → 教室接入配置」核对当前学校并导出。Console 从已登录的 KV 读取当前账号有权管理的学校，使用原后端地址，支持无启用学期的学校。教室端也可在 NPDownloader 首页的「学校接入」选择「新建配置」，填写后端根地址、学校名称和可选校码，再导出文件。手工录入不要求联网。导出和「用于设置 NPEduTools」是两个独立操作。切换页签或收起表单后，在本次运行中可以继续同一份草稿。「取消」会放弃当前草稿。
+学校管理员可在 NPEduConsole 的「教室设备 → 教室接入配置」核对当前学校并导出。Console 从已登录的 KV 读取当前账号有权管理的学校，使用原后端地址，支持无启用学期的学校。教室端在 NPDownloader「学校维护 → 学校接入」选择「新建配置」或「导入配置」。填写和核对不要求联网。导出与「用于本机」是两个独立操作。切换页签或收起表单后，在本次运行中可以继续同一份草稿。「取消」会放弃当前编辑。
 
 同一离线包可以配发不同学校的 UTF-8 `*.np-school.json`。如果需要手工编辑，文件只接受版本和以下三个字段，`schoolCode` 可省略或为 `null`。
 
@@ -62,9 +70,9 @@ Downloader 把下载的真实 HTTPS 地址交给 Windows 附件管理器，沿�
 }
 ```
 
-`backendUrl` 使用 NPEduTools「检查服务」所接受的学校后端源地址，可含端口，不能含子路径、账号密码、参数或片段。同源学校可填站点源地址，分域部署应填实际 KV 源。先在 NPDownloader 导入并核对来源，再点「用于设置 NPEduTools」。两程序使用同一个 Windows 用户。打开或重新打开 NPEduTools 初始设置的「连接学校」步骤，本机后台确认尚未配对、且没有原服务草稿时才预填。校名和校码供现场核对及班级查询，学校、班级与具体大屏仍由标准配对流程核对和确认。
+`backendUrl` 使用 NPEduTools「检查服务」所接受的学校后端源地址，可含端口，不能含子路径、账号密码、参数或片段。同源学校可填站点源地址，分域部署应填实际 KV 源。先在 NPDownloader 导入并核对来源，再点「用于本机」。未安装时文件先按当前 Windows 用户暂存。由 NPDownloader 发起首装时，支持设备级预填的新安装包会在本次 Windows 安装授权下交付到 `%ProgramData%\NPEduTools\Provisioning\school-access-v1.json`。已安装同等能力的版本时可在学校维护页显式重新交付，Windows 可能要求管理员确认。只有读取并核对实际设备文件后，Downloader 才显示「已交付到本机」。
 
-在另一个 Windows 用户打开 NPEduTools、仍在使用不支持预填的旧版本、或现场暂时无法核对本机后台时，按 NPEduTools 的正常入口继续。准备用于学校分发的候选时，同时核对 Windows 安装器的正式签名和隔离 Windows 首装。
+重新打开 NPEduTools 首次设置的「连接学校」步骤。本机后台确认尚未配对且未填写原服务时，才会应用预设。先检查设备级文件，缺少时兼容旧的同用户文件。校码可作为班级查询输入。仍由现场核对服务和具体大屏，并按原流程确认配对。使用旧版安装包时，以实际可读范围和 Downloader 状态为准。用于学校分发前须核对 Windows 安装器签名及隔离 Windows 跨账号首装。
 
 ### 首页回归验收
 

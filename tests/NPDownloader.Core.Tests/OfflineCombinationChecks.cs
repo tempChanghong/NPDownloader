@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -90,6 +92,55 @@ internal static partial class Program
             "offline Console export changed the archive or marker: " + exported.Message);
         Check(!(await console.SaveBuiltInAsync(output, progress, token)).Succeeded &&
             Hash(File.ReadAllBytes(output)) == Hash(zip), "offline Console export replaced an existing file");
+
+        const string toolsCatalog = "https://storage.newfires.top/npedutools/software.json";
+        const string consoleManifest = "https://storage.newfires.top/npeduconsole/console-release.json";
+        var nextBundle = Bundle(next);
+        string toolsListingJson = json.Serialize(new
+        {
+            releases = new[] { new { version = New, url = $"https://storage.newfires.top/npedutools/NPEduTools-{New}-win-x64.npupdate.zip",
+                sha256 = Hash(nextBundle), sizeBytes = nextBundle.Length } }
+        });
+        string consoleListingJson = File.ReadAllText(Path.Combine(bundled, ConsoleDownloadService.ManifestName));
+        var status = HttpStatusCode.NotFound;
+        int directoryRequests = 0;
+        HttpMessageHandler R2DirectoryFixture(string address) => new FixtureTransport((request, _) =>
+        {
+            Check(request.Method == HttpMethod.Get && request.RequestUri.AbsoluteUri == address &&
+                request.Headers.Authorization is null && request.Headers.CacheControl?.NoCache == true,
+                "a cloud listing must GET its configured public directory without credentials or cached release metadata");
+            directoryRequests++;
+            var response = new HttpResponseMessage(status);
+            if (status == HttpStatusCode.OK)
+                response.Content = new StringContent(address == toolsCatalog ? toolsListingJson : consoleListingJson);
+            return Task.FromResult(response);
+        });
+        var r2Tools = new LocalSoftwareService(toolsCatalog, key, Path.Combine(home, "r2-empty-cache"),
+            platform, () => R2DirectoryFixture(toolsCatalog), bundled);
+        var r2Console = new ConsoleDownloadService(consoleManifest, () => R2DirectoryFixture(consoleManifest), bundled);
+        foreach (var absent in new[] { HttpStatusCode.NotFound, HttpStatusCode.Gone })
+        {
+            status = absent;
+            var toolsListing = await r2Tools.ReadAsync(token);
+            var consoleListing = await r2Console.ReadAsync(token);
+            Check(toolsListing.InstallationState == "NOT_INSTALLED" && toolsListing.Latest is null &&
+                toolsListing.CatalogProblem is null && r2Tools.BuiltInVersion == Old &&
+                consoleListing.Release is null && consoleListing.Problem is null && r2Console.BuiltInRelease?.Version == "0.1.14",
+                "missing or withdrawn R2 objects must leave the built-in software available");
+        }
+        status = HttpStatusCode.ServiceUnavailable;
+        Check((await r2Tools.ReadAsync(token)).CatalogProblem is not null && (await r2Console.ReadAsync(token)).Problem is not null,
+            "an unavailable host must not be mistaken for a known empty release directory");
+        var savedWithoutCloud = await r2Console.SaveBuiltInAsync(Path.Combine(home, "console-r2-empty.zip"), progress, token);
+        Check(savedWithoutCloud.Succeeded && (await r2Tools.InstallBuiltInAsync(progress, token)).Succeeded &&
+            platform.Installs == 2 && directoryRequests == 6,
+            "built-in operations must not require a cloud listing or fetch a remote package");
+        status = HttpStatusCode.OK;
+        var published = await r2Tools.ReadAsync(token);
+        Check(published.HasUpdate && published.Latest?.Version == New &&
+            (await r2Console.ReadAsync(token)).Release?.Version == "0.1.14" && directoryRequests == 8,
+            "the first published listings become available on refresh without fetching their packages");
+
         zip[0] ^= 3;
         File.WriteAllBytes(archive, zip);
         string altered = Path.Combine(home, "console-altered.zip");
@@ -134,6 +185,12 @@ internal static partial class Program
         const string valid = "{\"schemaVersion\":1,\"backendUrl\":\"https://backend.school.invalid:8443/\",\"schoolName\":\"演练学校\",\"schoolCode\":\"NP01\"}";
         File.WriteAllText(input, valid, Utf8);
         var draft = SchoolAccessPreset.Read(input);
+        string envelope = SchoolAccessPreset.Encode(draft);
+        var encodedJson = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(
+            envelope.Replace('-', '+').Replace('_', '/').PadRight((envelope.Length + 3) / 4 * 4, '=')));
+        Check(envelope.All(c => char.IsLetterOrDigit(c) || c is '-' or '_') &&
+              encodedJson.Contains("\"schoolCode\":\"NP01\"") && encodedJson.Contains("演练学校"),
+            "installer handoff was not a bounded URL-safe preset envelope");
         Check(draft.BackendUrl == "https://backend.school.invalid:8443" && draft.SchoolName == "演练学校" &&
             draft.SchoolCode == "NP01" && !File.Exists(file), "preview wrote or changed the incoming fields");
         SchoolAccessPreset.Save(draft, draftRoot);

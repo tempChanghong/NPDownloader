@@ -28,6 +28,7 @@ namespace NPDownloader.Core
             Latest = latest;
             PackageReady = packageReady;
             BlockReason = local.BlockReason;
+            UninstallProtection = local.UninstallProtection;
             CatalogProblem = catalogProblem;
         }
 
@@ -37,19 +38,45 @@ namespace NPDownloader.Core
         public bool HasUpdate => InstalledVersion is { } installed && Latest is { } latest && Version.Parse(latest.Version) > Version.Parse(installed);
         public bool PackageReady { get; }
         public string? BlockReason { get; }
+        public string UninstallProtection { get; }
+        public bool WaitingForToolsExit => BlockReason == WindowsLocalSoftware.RunningHint;
         public string? CatalogProblem { get; }
+    }
+
+    public enum LocalSoftwareStage { VerifyingPackage, WaitingForWindows, Running, CheckingInstallation }
+
+    public enum LocalSoftwareOutcome { BeforeNative, Confirmed, CanceledBeforeNative, DownloadInterrupted, NeedsInspection }
+
+    internal sealed class LocalSoftwareAttempt(string version, string? originalRoot, string? manifestHash)
+    {
+        internal string Version { get; } = version;
+        internal string? OriginalRoot { get; } = originalRoot;
+        internal string? ManifestHash { get; } = manifestHash;
+        internal bool IsUninstall => ManifestHash is null;
     }
 
     public sealed class LocalSoftwareResult
     {
-        internal LocalSoftwareResult(string message, bool succeeded = false, string? savedPath = null)
-        { Message = message; Succeeded = succeeded; SavedPath = savedPath; }
+        internal LocalSoftwareResult(string message, LocalSoftwareOutcome outcome = LocalSoftwareOutcome.BeforeNative,
+            string? savedPath = null, LocalSoftwareAttempt? attempt = null, LocalInstallation? observed = null)
+        { Message = message; Outcome = outcome; SavedPath = savedPath; Attempt = attempt; Observed = observed; }
+        internal LocalSoftwareResult(string message, bool succeeded, string? savedPath = null)
+            : this(message, succeeded ? LocalSoftwareOutcome.Confirmed : LocalSoftwareOutcome.BeforeNative, savedPath) { }
         public string Message { get; }
-        public bool Succeeded { get; }
+        public LocalSoftwareOutcome Outcome { get; }
+        public bool Succeeded => Outcome == LocalSoftwareOutcome.Confirmed;
         public string? SavedPath { get; }
+        internal LocalSoftwareAttempt? Attempt { get; }
+        internal LocalInstallation? Observed { get; }
+        public string? ObservedInstallationState => Observed?.State;
+        public string? ObservedVersion => Observed?.Installation?.Version;
+
+        public LocalSoftwareSnapshot? WithObservedInstallation(LocalSoftwareSnapshot? snapshot) => Observed is { } local
+            ? new(local, snapshot?.Latest, snapshot?.PackageReady == true, snapshot?.CatalogProblem)
+            : snapshot;
     }
 
-    public sealed class LocalSoftwareService
+    public sealed partial class LocalSoftwareService
     {
         private readonly LocalSoftwareCatalog? _catalog;
         private readonly OfflineToolsRelease? _builtIn;
@@ -87,18 +114,22 @@ namespace NPDownloader.Core
 
         public string? BuiltInVersion => _builtIn?.Version;
 
-        public Task<LocalSoftwareResult> InstallBuiltInAsync(IProgress<int> progress, CancellationToken token) =>
+        public Task<LocalSoftwareResult> InstallBuiltInAsync(IProgress<int> progress, CancellationToken token,
+            IProgress<LocalSoftwareStage>? stage = null) =>
             RunAsync(async () =>
             {
                 if (_builtIn is not { } release || _cache is null)
                     throw new UpdateException("INVALID_PACKAGE");
                 var before = RequireExpected(null, checkBlocked: true);
                 var folder = await Task.Run(() => _cache.PrepareBuiltInAsync(release, progress, token), token).ConfigureAwait(false);
-                return await InstallPreparedAsync(release.Version, before, folder, token).ConfigureAwait(false);
+                return await InstallPreparedAsync(release.Version, before, folder, token, stage).ConfigureAwait(false);
             }, token);
 
         private static HttpMessageHandler CreateTransport() =>
             new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false };
+
+        public async Task<LocalSoftwareSnapshot> ReadLocalAsync(CancellationToken token) =>
+            new(await Task.Run(_platform.Inspect, token).ConfigureAwait(false), null, false, null);
 
         public async Task<LocalSoftwareSnapshot> ReadAsync(CancellationToken token, IProgress<LocalSoftwareSnapshot>? localReady = null)
         {
@@ -108,7 +139,7 @@ namespace NPDownloader.Core
             try
             {
                 var latest = await ReadLatestAsync(token).ConfigureAwait(false);
-                if (latest is null) return new(local, null, false, "软件目录暂无可下载版本。");
+                if (latest is null) return new(local, null, false, null);
                 bool ready = await Task.Run(() => IsCached(latest), token).ConfigureAwait(false);
                 return new(local, latest, ready, null);
             }
@@ -123,72 +154,140 @@ namespace NPDownloader.Core
             IProgress<int> progress, CancellationToken token) => RunAsync(async () =>
         {
             var folder = await PrepareAsync(release, progress, token).ConfigureAwait(false);
-            if (savePath is null) return new("安装包已下载并验签，尚未安装。", true);
+            if (savePath is null) return new("安装包已下载并验签，尚未安装。", LocalSoftwareOutcome.Confirmed);
             using var verified = Verify(release.Version, folder);
             await Task.Run(() => Export(verified, savePath, token), token).ConfigureAwait(false);
-            return new("安装包已保存并验签，尚未启动安装。", true, savePath);
-        }, token);
+            return new("安装包已保存并验签，尚未启动安装。", LocalSoftwareOutcome.Confirmed, savePath);
+        }, token, downloading: true);
 
         public Task<LocalSoftwareResult> InstallAsync(LocalRelease release, string? expectedInstalledVersion,
-            IProgress<int> progress, CancellationToken token) => RunAsync(async () =>
+            IProgress<int> progress, CancellationToken token, IProgress<LocalSoftwareStage>? stage = null) => RunAsync(async () =>
         {
             var before = RequireExpected(expectedInstalledVersion, checkBlocked: true);
             if (before is not null && Version.Parse(release.Version) <= Version.Parse(before.Version))
                 throw new UpdateException("VERSION_NOT_NEWER");
             var folder = await PrepareAsync(release, progress, token).ConfigureAwait(false);
-            return await InstallPreparedAsync(release.Version, before, folder, token).ConfigureAwait(false);
+            return await InstallPreparedAsync(release.Version, before, folder, token, stage).ConfigureAwait(false);
         }, token);
 
         private Task<LocalSoftwareResult> InstallPreparedAsync(string version, InnoInstallation? before, string folder,
-            CancellationToken token) => Task.Run(() =>
+            CancellationToken token, IProgress<LocalSoftwareStage>? stage, string? expectedReleaseIdentity = null) => Task.Run(() =>
         {
+            stage?.Report(LocalSoftwareStage.VerifyingPackage);
             using var directories = new WindowsFileLease(folder);
             string installer = FileSafety.Member(folder, "setup.exe");
             using var file = WindowsFileLease.ProtectFile(installer);
-            WindowsFileLease.MarkInternetDownload(installer);
             using var verified = Verify(version, folder);
+            if (expectedReleaseIdentity is not null && verified.Identity != expectedReleaseIdentity)
+                throw new UpdateException("INVALID_PACKAGE");
+            WindowsFileLease.MarkInternetDownload(installer);
             var live = _platform.Inspect();
             if (!WindowsLocalSoftware.SameInstallation(live, before) || live.BlockReason is not null)
                 throw new UpdateException(live.BlockReason is null ? "INSTALLATION_CHANGED" : "IN_USE");
             token.ThrowIfCancellationRequested();
-            int exit = _platform.Install(verified.InstallerPath, before);
-            var after = _platform.Inspect();
-            if (exit != 0) return Incomplete(exit, "安装");
-            var saved = after.Installation;
-            if (saved is null || after.State != "INSTALLED" ||
-                (before is not null && !FileSafety.SamePath(before.Root, saved.Root)) || !_verifier!.VerifyInstalled(saved, verified))
-                throw new UpdateException("INSTALL_UNCONFIRMED");
-            return new LocalSoftwareResult($"已{(before is null ? "安装" : "更新到")} {version}。已核对本机安装文件。", true);
+            var attempt = new LocalSoftwareAttempt(version, before?.Root, verified.PackageManifestSha256);
+            return RunNative(attempt, (starting, started) => _platform.Install(verified.InstallerPath, before, starting, started), stage);
         }, token);
 
-        public Task<LocalSoftwareResult> UninstallAsync(string expectedInstalledVersion, CancellationToken token) =>
+        public Task<LocalSoftwareResult> UninstallAsync(string expectedInstalledVersion, CancellationToken token,
+            IProgress<LocalSoftwareStage>? stage = null, Guid? uninstallAttempt = null) =>
             RunAsync(() => Task.Run(() =>
             {
                 var installed = RequireExpected(expectedInstalledVersion, checkBlocked: true)!;
                 token.ThrowIfCancellationRequested();
-                int exit = _platform.Uninstall(installed);
-                if (exit != 0) return Incomplete(exit, "卸载");
-                if (_platform.Inspect().State != "NOT_INSTALLED") throw new UpdateException("UNINSTALL_UNCONFIRMED");
-                return new LocalSoftwareResult("已卸载 NPEduTools。已核对 Windows 安装登记。", true);
+                var attempt = new LocalSoftwareAttempt(installed.Version, installed.Root, null);
+            return RunNative(attempt, (starting, started) => _platform.Uninstall(installed, starting, started, uninstallAttempt), stage);
             }, token), token);
+
+        public Task<LocalSoftwareResult> RecheckAsync(LocalSoftwareResult previous, CancellationToken token) =>
+            previous is { Outcome: LocalSoftwareOutcome.NeedsInspection, Attempt: { } attempt }
+                ? Task.Run(() => InspectAttempt(attempt, "已重新核对本机。"), token)
+                : throw new ArgumentException("A pending local operation is required.", nameof(previous));
+
+        private LocalSoftwareResult RunNative(LocalSoftwareAttempt attempt, Func<Action, Action, int> run,
+            IProgress<LocalSoftwareStage>? stage)
+        {
+            bool launchRequested = false;
+            bool started = false;
+            string? note;
+            try
+            {
+                int exit = run(() =>
+                {
+                    launchRequested = true;
+                    stage?.Report(LocalSoftwareStage.WaitingForWindows);
+                }, () =>
+                {
+                    started = true;
+                    stage?.Report(LocalSoftwareStage.Running);
+                });
+                if (!attempt.IsUninstall && exit == 2)
+                    return new("安装程序在开始写入前已取消。", LocalSoftwareOutcome.CanceledBeforeNative);
+                note = exit switch
+                {
+                    0 => null,
+                    7 when !attempt.IsUninstall => "安装准备检查未通过，安装程序已停止。",
+                    8 when !attempt.IsUninstall => "安装准备检查要求重启 Windows，本次尚未安装。",
+                    _ => $"Windows 程序退出代码 {exit}。"
+                };
+            }
+            catch (Win32Exception error) when (error.NativeErrorCode == 1223 && !started)
+            { return new(Message(error), LocalSoftwareOutcome.CanceledBeforeNative); }
+            catch (Exception error) when (launchRequested && IsServiceError(error))
+            { note = "无法确认 Windows 程序的执行结果。"; }
+
+            stage?.Report(LocalSoftwareStage.CheckingInstallation);
+            return InspectAttempt(attempt, note);
+        }
+
+        private LocalSoftwareResult InspectAttempt(LocalSoftwareAttempt attempt, string? note)
+        {
+            LocalInstallation observed;
+            try
+            {
+                observed = _platform.Inspect();
+                if (attempt.IsUninstall && observed.State == "NOT_INSTALLED")
+                    return new((note ?? "") + "Windows 已无 NPEduTools 安装登记。", LocalSoftwareOutcome.Confirmed, observed: observed);
+                if (!attempt.IsUninstall && observed.State == "INSTALLED" && observed.Installation is { } installed &&
+                    (attempt.OriginalRoot is null || FileSafety.SamePath(attempt.OriginalRoot, installed.Root)) &&
+                    PackageVerifier.VerifyInstalledFiles(installed, attempt.Version, attempt.ManifestHash!))
+                    return new((note ?? "") + $"本机版本 {attempt.Version}，安装文件已核对。", LocalSoftwareOutcome.Confirmed, observed: observed);
+            }
+            catch (Exception error) when (IsServiceError(error))
+            { observed = new("UNKNOWN"); }
+
+            string evidence = observed.State switch
+            {
+                "INSTALLED" when observed.Installation is { } installed => $"Windows 当前登记版本 {installed.Version}。",
+                "NOT_INSTALLED" => "Windows 当前没有 NPEduTools 安装登记。",
+                _ => "暂时无法读取可信的 Windows 安装登记。"
+            };
+            return new((note ?? "") + evidence, LocalSoftwareOutcome.NeedsInspection,
+                attempt: attempt, observed: observed);
+        }
 
         public LocalSoftwareResult OpenInstalled(string expectedInstalledVersion)
         {
             try
             {
                 _platform.Open(RequireExpected(expectedInstalledVersion, checkBlocked: false)!);
-                return new("已请求打开 NPEduTools。", true);
+                return new("已请求打开 NPEduTools。", LocalSoftwareOutcome.Confirmed);
             }
             catch (Exception error) when (IsServiceError(error)) { return new(Message(error)); }
         }
 
-        private async Task<LocalSoftwareResult> RunAsync(Func<Task<LocalSoftwareResult>> run, CancellationToken token)
+        private async Task<LocalSoftwareResult> RunAsync(Func<Task<LocalSoftwareResult>> run, CancellationToken token,
+            bool downloading = false)
         {
-            if (!await _operation.WaitAsync(0, token).ConfigureAwait(false)) return new("已有本机操作在进行。");
+            token.ThrowIfCancellationRequested();
+            if (!await _operation.WaitAsync(0).ConfigureAwait(false)) return new("已有本机操作在进行。");
             try { return await run().ConfigureAwait(false); }
             catch (Exception error) when (IsServiceError(error))
             {
-                if (token.IsCancellationRequested) return new("已取消，未继续操作。");
+                if (token.IsCancellationRequested) return new("已取消，未启动 Windows 程序。", LocalSoftwareOutcome.CanceledBeforeNative);
+                if (downloading && error is (HttpRequestException or OperationCanceledException or System.Net.WebException
+                    or UpdateException { Code: "DOWNLOAD_FAILED" }))
+                    return new("下载未完成。请检查网络后重试。", LocalSoftwareOutcome.DownloadInterrupted);
                 return new(Message(error));
             }
             finally { _operation.Release(); }
@@ -275,10 +374,6 @@ namespace NPDownloader.Core
             }
             finally { File.Delete(temporary); }
         }
-
-        private static LocalSoftwareResult Incomplete(int exit, string action) => exit is 2 or 5
-            ? new($"本次{action}未完成。请查看刷新后的本机状态。")
-            : new($"{action}程序返回 {exit}，未确认操作完成。请核对安装程序提示。");
 
         private static bool IsServiceError(Exception error) => WindowsLocalSoftware.IsMachineError(error) ||
             error is HttpRequestException or OperationCanceledException or System.Net.WebException or CryptographicException;

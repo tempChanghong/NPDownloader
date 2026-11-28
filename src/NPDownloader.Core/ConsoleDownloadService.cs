@@ -110,6 +110,11 @@ namespace NPDownloader.Core
             if (_manifest is null) return new(null, _configurationProblem);
             using var client = Client();
             try { return new(await ReadManifestAsync(client, token).ConfigureAwait(false), null); }
+            catch (UpdateException error) when (error.Code == "RELEASE_UNAVAILABLE")
+            {
+                token.ThrowIfCancellationRequested();
+                return new(null, null);
+            }
             catch (Exception error) when (Handled(error))
             {
                 token.ThrowIfCancellationRequested();

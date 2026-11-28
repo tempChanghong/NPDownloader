@@ -29,7 +29,20 @@ namespace NPDownloader.App
             catch (UpdatePipeException error) when (error.Code == "UnknownCapability") { return status; }
         }
 
-        private static async Task<HostUpdate> ExchangeAsync(string capability, Guid? enrollment, CancellationToken cancellation)
+        private static async Task<HostUpdate> ExchangeAsync(string capability, Guid? enrollment, CancellationToken cancellation) =>
+            (await ExchangeRawAsync(capability, enrollment, null, cancellation).ConfigureAwait(false)).Update
+            ?? throw new UpdatePipeException("INVALID_RESPONSE");
+
+        internal static async Task<HostUninstall> GetUninstallAsync(string? policyVersion, string? password, CancellationToken cancellation)
+        {
+            var input = policyVersion is null ? null : new HostUninstallInput { PolicyVersion = policyVersion, Password = password };
+            var reply = await ExchangeRawAsync(input is null ? "software.uninstall.check" : "software.uninstall.authorize",
+                null, input, cancellation).ConfigureAwait(false);
+            return reply.Uninstall ?? throw new UpdatePipeException("INVALID_RESPONSE");
+        }
+
+        private static async Task<HostReply> ExchangeRawAsync(string capability, Guid? enrollment, HostUninstallInput? uninstall,
+            CancellationToken cancellation)
         {
             using var identity = WindowsIdentity.GetCurrent();
             using var process = Process.GetCurrentProcess();
@@ -37,7 +50,7 @@ namespace NPDownloader.App
             using var pipe = new NamedPipeClientStream(".", $"NPEduTools.v1.{identity.User!.Value}.{session}",
                 PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            deadline.CancelAfter(TimeSpan.FromSeconds(capability.StartsWith("software.uninstall.", StringComparison.Ordinal) ? 18 : 5));
             using var interrupt = deadline.Token.Register(pipe.Dispose);
             bool connected = false;
             try
@@ -50,14 +63,27 @@ namespace NPDownloader.App
                     Version = 1,
                     RequestId = Guid.NewGuid(),
                     Capability = capability,
-                    Consent = enrollment is { } id ? new HostConsent { EnrollmentId = id, Accepted = true } : null
+                    Consent = enrollment is { } id ? new HostConsent { EnrollmentId = id, Accepted = true } : null,
+                    Uninstall = uninstall
                 };
                 using var payload = new MemoryStream();
-                new DataContractJsonSerializer(typeof(HostRequest)).WriteObject(payload, request);
+                try { new DataContractJsonSerializer(typeof(HostRequest)).WriteObject(payload, request); }
+                finally { if (uninstall is not null) uninstall.Password = null; }
                 var bytes = payload.ToArray();
                 var length = BitConverter.GetBytes(bytes.Length);
-                await pipe.WriteAsync(length, 0, length.Length, deadline.Token).ConfigureAwait(false);
-                await pipe.WriteAsync(bytes, 0, bytes.Length, deadline.Token).ConfigureAwait(false);
+                try
+                {
+                    await pipe.WriteAsync(length, 0, length.Length, deadline.Token).ConfigureAwait(false);
+                    await pipe.WriteAsync(bytes, 0, bytes.Length, deadline.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (uninstall is not null)
+                    {
+                        Array.Clear(bytes, 0, bytes.Length);
+                        Array.Clear(payload.GetBuffer(), 0, checked((int)payload.Length));
+                    }
+                }
                 await pipe.FlushAsync(deadline.Token).ConfigureAwait(false);
                 await ReadExactAsync(pipe, length, deadline.Token).ConfigureAwait(false);
                 int size = BitConverter.ToInt32(length, 0);
@@ -70,8 +96,7 @@ namespace NPDownloader.App
                 var reply = (HostReply?)new DataContractJsonSerializer(typeof(HostReply)).ReadObject(frame);
                 if (reply is null || reply.Version != 1 || reply.RequestId != request.RequestId)
                     throw new InvalidDataException();
-                if (reply.Outcome == "Succeeded" && reply.Update is { } update)
-                    return update;
+                if (reply.Outcome == "Succeeded") return reply;
                 throw new UpdatePipeException(reply.ErrorCode ?? "INVALID_RESPONSE");
             }
             catch (Exception ex) when (ex is TimeoutException or IOException or OperationCanceledException or ObjectDisposedException)
@@ -107,6 +132,14 @@ namespace NPDownloader.App
             [DataMember(Name = "requestId")] public Guid RequestId { get; set; }
             [DataMember(Name = "capability")] public string? Capability { get; set; }
             [DataMember(Name = "softwareUpdateConsent", EmitDefaultValue = false)] public HostConsent? Consent { get; set; }
+            [DataMember(Name = "uninstallInput", EmitDefaultValue = false)] public HostUninstallInput? Uninstall { get; set; }
+        }
+
+        [DataContract]
+        private sealed class HostUninstallInput
+        {
+            [DataMember(Name = "policyVersion")] public string? PolicyVersion { get; set; }
+            [DataMember(Name = "password")] public string? Password { get; set; }
         }
 
         [DataContract]
@@ -124,7 +157,18 @@ namespace NPDownloader.App
             [DataMember(Name = "outcome")] public string? Outcome { get; set; }
             [DataMember(Name = "errorCode")] public string? ErrorCode { get; set; }
             [DataMember(Name = "softwareUpdate")] public HostUpdate? Update { get; set; }
+            [DataMember(Name = "uninstallStatus")] public HostUninstall? Uninstall { get; set; }
         }
+    }
+
+    [DataContract]
+    internal sealed class HostUninstall
+    {
+        [DataMember(Name = "state")] public string? State { get; set; }
+        [DataMember(Name = "target")] public string? Target { get; set; }
+        [DataMember(Name = "factor")] public string? Factor { get; set; }
+        [DataMember(Name = "policyVersion")] public string? PolicyVersion { get; set; }
+        [DataMember(Name = "attempt")] public Guid? Attempt { get; set; }
     }
 
     internal sealed class UpdatePipeException(string code) : Exception

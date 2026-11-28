@@ -257,7 +257,7 @@
                              FontSize="13" TextWrapping="Wrap" LineHeight="19"
                              Text="在教室大屏上使用自习监测、录课和课堂快捷工具。"
                              AutomationProperties.AutomationId="ToolsProductDescription" />
-                  <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,0">
+                  <WrapPanel x:Name="InventoryStatus" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
                     <TextBlock x:Name="StatusBadgeText" VerticalAlignment="Center" Margin="0,0,8,3" Text="读取中" Foreground="#17664C" FontSize="12"
                                  FontWeight="SemiBold"
                                  AutomationProperties.AutomationId="SoftwareCenterStatusBadge" />
@@ -274,90 +274,144 @@
                                TextWrapping="Wrap" LineHeight="19"
                                AutomationProperties.AutomationId="SoftwareCenterCatalogNotice" />
                   </Border>
+
+                  <Grid x:Name="OperationSlot">
+                    <StackPanel x:Name="ProgressPanel" Margin="0,4,0,0" Visibility="Collapsed"
+                                AutomationProperties.AutomationId="SoftwareCenterProgressPanel">
+                      <TextBlock x:Name="ProgressText" FontSize="13" TextWrapping="Wrap" LineHeight="19"
+                                 AutomationProperties.LiveSetting="Polite"
+                                 AutomationProperties.AutomationId="SoftwareCenterProgressText" />
+                      <ProgressBar x:Name="OperationProgressBar" Height="6" Minimum="0" Maximum="100" Margin="0,6,0,0"
+                                   Foreground="#17664C" Background="#DDE8E0" BorderThickness="0"
+                                   AutomationProperties.AutomationId="SoftwareCenterProgressBar" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="UninstallConfirmPanel" Margin="0,4,0,0" Visibility="Collapsed"
+                                AutomationProperties.AutomationId="SoftwareCenterUninstallConfirmPanel">
+                      <Border Height="1" Background="#D7E3D9" Margin="0,2,0,7" />
+                      <TextBlock x:Name="UninstallConfirmText" Foreground="#B42318" FontSize="13" FontWeight="SemiBold"
+                                 TextWrapping="Wrap" LineHeight="19"
+                                 AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+
+                    <WrapPanel x:Name="OperationResultPanel" Margin="0,4,0,0" Visibility="Collapsed"
+                               AutomationProperties.AutomationId="OperationResultPanel">
+                      <TextBlock x:Name="OperationResultTitle" FontSize="13" FontWeight="SemiBold"
+                                 TextWrapping="Wrap" LineHeight="19" Margin="0,0,10,0"
+                                 AutomationProperties.LiveSetting="Polite"
+                                 AutomationProperties.AutomationId="OperationResultTitle" />
+                      <TextBlock x:Name="OperationResultText" Foreground="{StaticResource Muted}" FontSize="13"
+                                 TextWrapping="Wrap" LineHeight="19"
+                                 AutomationProperties.LiveSetting="Polite"
+                                 AutomationProperties.AutomationId="OperationResultText" />
+                    </WrapPanel>
+                  </Grid>
                 </StackPanel>
               </Grid>
 
-            <WrapPanel x:Name="ActionPanel" Grid.Row="0" Grid.Column="1" Orientation="Horizontal"
-                       VerticalAlignment="Center" HorizontalAlignment="Right">
-              <Button x:Name="DownloadOnlyButton" Style="{StaticResource TouchAction}" Content="仅下载安装包"
-                      Margin="8,0,0,6" Click="DownloadOnlyClicked" Visibility="Collapsed"
-                      AutomationProperties.AutomationId="SoftwareCenterDownloadOnlyButton" />
-              <Button x:Name="MoreActionsButton" Style="{StaticResource QuietAction}" Content="更多"
-                      Margin="0,0,0,6" Click="MoreActionsClicked" Visibility="Collapsed"
-                      AutomationProperties.AutomationId="SoftwareCenterMoreActionsButton">
-                <Button.ContextMenu>
-                  <ContextMenu>
-                    <MenuItem Header="卸载 NPEduTools" MinHeight="44" Click="UninstallClicked"
-                              AutomationProperties.AutomationId="SoftwareCenterUninstallButton" />
-                  </ContextMenu>
-                </Button.ContextMenu>
-              </Button>
-              <Button x:Name="OpenButton" Style="{StaticResource TouchAction}" Content="打开软件"
-                      Margin="8,0,0,6" Click="OpenClicked" Visibility="Collapsed"
-                      AutomationProperties.AutomationId="SoftwareCenterOpenButton" />
-              <Button x:Name="PrimaryActionButton" Style="{StaticResource TouchPrimary}" Content="下载并安装"
-                      Margin="8,0,0,6" Click="PrimaryActionClicked" Visibility="Collapsed"
-                      AutomationProperties.AutomationId="SoftwareCenterPrimaryButton" />
-              <Button x:Name="InstallBuiltInButton" Style="{StaticResource TouchAction}" Content="安装内置版"
-                      Margin="8,0,0,6" Click="InstallBuiltInClicked" Visibility="Collapsed"
-                      AutomationProperties.AutomationId="SoftwareCenterInstallBuiltInButton" />
-            </WrapPanel>
-          </Grid>
-
-          <Border x:Name="BlockNoticeBorder" Background="#FFF7E6" BorderBrush="#F2D29B" BorderThickness="1"
-                  CornerRadius="8" Padding="12,8" Margin="0,10,0,0" Visibility="Collapsed">
-            <TextBlock x:Name="BlockNoticeText" Foreground="#7A4F01" TextWrapping="Wrap" LineHeight="20"
-                       AutomationProperties.LiveSetting="Polite"
-                       AutomationProperties.AutomationId="SoftwareCenterBlockNotice" />
-          </Border>
-
-          <Border x:Name="ProgressPanel" Background="#F4F7F5" BorderBrush="#D7E3D9" BorderThickness="1"
-                  CornerRadius="8" Padding="12,10" Margin="0,10,0,0" Visibility="Collapsed"
-                  AutomationProperties.AutomationId="SoftwareCenterProgressPanel">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
-                <TextBlock x:Name="ProgressText" TextWrapping="Wrap"
-                           AutomationProperties.LiveSetting="Polite"
-                           AutomationProperties.AutomationId="SoftwareCenterProgressText" />
-                <ProgressBar x:Name="OperationProgressBar" Height="8" Minimum="0" Maximum="100" Margin="0,7,0,0"
-                             Foreground="#17664C" Background="#DDE8E0" BorderThickness="0"
-                             AutomationProperties.AutomationId="SoftwareCenterProgressBar" />
-              </StackPanel>
-              <Button x:Name="CancelDownloadButton" Grid.Column="1" Style="{StaticResource TouchAction}"
-                      Content="取消下载" VerticalAlignment="Center" Visibility="Collapsed"
-                      Click="CancelDownloadClicked"
-                      AutomationProperties.AutomationId="SoftwareCenterCancelDownloadButton" />
-            </Grid>
-          </Border>
-
-          <Border x:Name="UninstallConfirmPanel" Style="{StaticResource InlineActionSection}" Margin="0,10,0,0" Visibility="Collapsed"
-                  AutomationProperties.AutomationId="SoftwareCenterUninstallConfirmPanel">
-            <StackPanel>
-              <TextBlock x:Name="UninstallConfirmText" Foreground="#7A271A" TextWrapping="Wrap" LineHeight="20" />
-              <WrapPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <Button x:Name="ConfirmUninstallButton" Style="{StaticResource TouchDanger}" Content="确认卸载"
-                        Margin="0,0,10,0" Click="ConfirmUninstallClicked"
-                        AutomationProperties.AutomationId="SoftwareCenterConfirmUninstallButton" />
+              <WrapPanel x:Name="ActionPanel" Grid.Row="0" Grid.Column="1" Orientation="Horizontal"
+                         VerticalAlignment="Center" HorizontalAlignment="Right">
+                <Button x:Name="DownloadOnlyButton" Style="{StaticResource TouchAction}" Content="仅下载安装包"
+                        Margin="8,0,0,6" Click="DownloadOnlyClicked" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="SoftwareCenterDownloadOnlyButton" />
+                <Button x:Name="MoreActionsButton" Style="{StaticResource QuietAction}" Content="更多"
+                        Margin="8,0,0,6" Click="MoreActionsClicked" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="SoftwareCenterMoreActionsButton">
+                  <Button.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem x:Name="LocalUpdateMenuItem" Header="从本地更新包安装…" MinHeight="44"
+                                Click="ImportLocalUpdateClicked" Visibility="Collapsed"
+                                AutomationProperties.AutomationId="SoftwareCenterLocalUpdateMenuItem" />
+                      <Separator x:Name="LocalUpdateMenuSeparator" Visibility="Collapsed" />
+                      <MenuItem x:Name="UninstallMenuItem" Header="卸载 NPEduTools" MinHeight="44" Click="UninstallClicked"
+                                AutomationProperties.AutomationId="SoftwareCenterUninstallButton" />
+                    </ContextMenu>
+                  </Button.ContextMenu>
+                </Button>
+                <Button x:Name="OpenButton" Style="{StaticResource TouchAction}" Content="打开软件"
+                        Margin="8,0,0,6" Click="OpenClicked" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="SoftwareCenterOpenButton" />
+                <Button x:Name="PrimaryActionButton" Style="{StaticResource TouchPrimary}" Content="下载并安装"
+                        Margin="8,0,0,6" Click="PrimaryActionClicked" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="SoftwareCenterPrimaryButton" />
+                <Button x:Name="InstallBuiltInButton" Style="{StaticResource TouchAction}" Content="安装内置版"
+                        Margin="8,0,0,6" Click="InstallBuiltInClicked" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="SoftwareCenterInstallBuiltInButton" />
+                <Button x:Name="CancelDownloadButton" Style="{StaticResource TouchAction}" Content="取消下载"
+                        Margin="8,0,0,6" Click="CancelDownloadClicked" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="SoftwareCenterCancelDownloadButton" />
                 <Button x:Name="CancelUninstallButton" Style="{StaticResource TouchAction}" Content="取消"
-                        Click="CancelUninstallClicked"
+                        Margin="8,0,0,6" Click="CancelUninstallClicked" Visibility="Collapsed"
                         AutomationProperties.AutomationId="SoftwareCenterCancelUninstallButton" />
+                <Button x:Name="ConfirmUninstallButton" Style="{StaticResource TouchDanger}" Content="确认卸载"
+                        Margin="8,0,0,6" Click="ConfirmUninstallClicked" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="SoftwareCenterConfirmUninstallButton" />
+                <Button x:Name="OperationResultDismiss" Style="{StaticResource TouchAction}" Content="关闭提示"
+                        Margin="8,0,0,6" Click="OperationResultDismiss_OnClick" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="OperationResultDismiss" />
+                <Button x:Name="OperationResultAction" Style="{StaticResource TouchPrimary}" Content="重试"
+                        Margin="8,0,0,6" Click="OperationResultAction_OnClick" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="OperationResultAction" />
               </WrapPanel>
+            </Grid>
+
+            <Border x:Name="LocalUpdateConfirmPanel" Style="{StaticResource InlineActionSection}"
+                    Visibility="Collapsed" Margin="0,10,0,0"
+                    AutomationProperties.AutomationId="SoftwareCenterLocalUpdateConfirmPanel">
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="已验签" FontSize="12" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#17664C" />
+                <TextBlock x:Name="LocalUpdateVersionText" Grid.Column="1" Margin="8,0,0,0" FontSize="14"
+                           FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
+                           AutomationProperties.AutomationId="SoftwareCenterLocalUpdateVersion" />
+                <TextBlock x:Name="LocalUpdateFileText" Grid.Column="2" Margin="10,0,0,0" FontSize="13"
+                           Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                           AutomationProperties.AutomationId="SoftwareCenterLocalUpdateFile" />
+                <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="LocalUpdateHintText" Margin="0,0,12,0" VerticalAlignment="Center"
+                             Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap"
+                             AutomationProperties.LiveSetting="Polite" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="CancelLocalUpdateButton" Style="{StaticResource TouchAction}" Content="取消"
+                            MinWidth="66" Margin="0,0,8,0" Click="CancelLocalUpdate_Click"
+                            AutomationProperties.AutomationId="SoftwareCenterCancelLocalUpdate" />
+                    <Button x:Name="ConfirmLocalUpdateButton" Style="{StaticResource TouchPrimary}" Content="安装更新"
+                            MinWidth="90" Click="ConfirmLocalUpdate_Click"
+                            AutomationProperties.AutomationId="SoftwareCenterConfirmLocalUpdate" />
+                  </StackPanel>
+                </Grid>
+              </Grid>
+            </Border>
+            <local:ManagedUninstallPanel x:Name="SchoolUninstallPanel" Visibility="Collapsed" />
+            <Border x:Name="BlockNoticeBorder" Background="#FFF7E6" BorderBrush="#F2D29B" BorderThickness="1"
+                    CornerRadius="8" Padding="12,8" Margin="0,10,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="BlockNoticeText" Foreground="#7A4F01" TextWrapping="Wrap" LineHeight="20"
+                         AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="SoftwareCenterBlockNotice" />
+            </Border>
+
+            <TextBlock x:Name="FeedbackText" Margin="0,8,0,0" Foreground="{StaticResource Muted}"
+                       TextWrapping="Wrap" LineHeight="20" Visibility="Collapsed"
+                       AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.AutomationId="SoftwareCenterFeedback" />
             </StackPanel>
-          </Border>
-
-          <TextBlock x:Name="FeedbackText" Margin="0,10,0,0" Foreground="{StaticResource Muted}"
-                     TextWrapping="Wrap" LineHeight="20" Visibility="Collapsed"
-                     AutomationProperties.LiveSetting="Polite"
-                     AutomationProperties.AutomationId="SoftwareCenterFeedback" />
           </StackPanel>
-        </StackPanel>
-      </Border>
+        </Border>
 
-      <local:ConsoleDownloadCard x:Name="ConsoleCard" Margin="0,14,0,0" />
+        <local:ConsoleDownloadCard x:Name="ConsoleCard" Margin="0,0,0,12" />
       </StackPanel>
     </StackPanel>
   </ScrollViewer>

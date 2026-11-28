@@ -1,0 +1,22 @@
+[
+  {
+    "Name": "NPDownloader · 离线界面",
+    "Projects": [
+      {
+        "Path": "src\\NPDownloader.App\\NPDownloader.App.csproj",
+        "Action": "Start",
+        "DebugTarget": "离线界面"
+      }
+    ]
+  },
+  {
+    "Name": "NPDownloader · 本机联调",
+    "Projects": [
+      {
+        "Path": "src\\NPDownloader.App\\NPDownloader.App.csproj",
+        "Action": "Start",
+        "DebugTarget": "本机联调"
+      }
+    ]
+  }
+]

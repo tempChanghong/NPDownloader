@@ -3,23 +3,29 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace NPDownloader.Core
 {
-    internal sealed class LocalInstallation(string state, InnoInstallation? installation = null, string? blockReason = null)
+    internal sealed class LocalInstallation(string state, InnoInstallation? installation, string? blockReason, string uninstallProtection)
     {
+        internal LocalInstallation(string state, InnoInstallation? installation = null, string? blockReason = null)
+            : this(state, installation, blockReason, "UNMANAGED") { }
         internal string State { get; } = state;
         internal InnoInstallation? Installation { get; } = installation;
         internal string? BlockReason { get; } = blockReason;
+        internal string UninstallProtection { get; } = uninstallProtection;
     }
 
     internal interface ILocalSoftwarePlatform
     {
         LocalInstallation Inspect();
-        int Install(string installer, InnoInstallation? original);
-        int Uninstall(InnoInstallation installation);
+        int Install(string installer, InnoInstallation? original, Action starting, Action started);
+        int Uninstall(InnoInstallation installation, Action starting, Action started, Guid? uninstallAttempt = null);
         void Open(InnoInstallation installation);
     }
 
@@ -37,31 +43,43 @@ namespace NPDownloader.Core
                 if (installed is null)
                     return running ? new("UNKNOWN", blockReason: "检测到正在运行的 NPEduTools，但找不到安装登记。请先核对是否使用了便携版。")
                         : new("NOT_INSTALLED");
-                if (running) return new("INSTALLED", installed, RunningHint);
-                return new("INSTALLED", installed, ManagedOperationPresent() ? "本机已有待处理的学校维护。请到「学校维护」核对后重试。" : null);
+                string protection = ReadUninstallProtection(installed);
+                return new("INSTALLED", installed, ManagedOperationPresent() ?
+                    "本机已有待处理的学校维护。请到「学校维护」核对后重试。" : running ? RunningHint : null, protection);
             }
             catch (Exception error) when (IsMachineError(error))
             { return new("UNKNOWN", blockReason: UnknownHint); }
         }
 
-        public int Install(string installer, InnoInstallation? original)
+        public int Install(string installer, InnoInstallation? original, Action starting, Action started)
         {
             // Native Setup retains its UAC and busy checks, and the registered path on update.
             var live = Inspect();
             if (!SameInstallation(live, original) || live.BlockReason is not null) throw new UpdateException("INSTALLATION_CHANGED");
-            string arguments = "/NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS";
-            if (original is not null)
-            {
-                if (!WindowsInstallAccess.IsProtectedDirectory(original.Root)) throw new UpdateException("UNSAFE_LOCATION");
-                arguments += " /DIR=\"" + original.Root + "\"";
-            }
-            return Run(installer, arguments, true, true);
+            if (original is not null && !WindowsInstallAccess.IsProtectedDirectory(original.Root))
+                throw new UpdateException("UNSAFE_LOCATION");
+            var setup = CreateInstallStartInfo(installer, original, original is null ? SchoolAccessPreset.PendingInstallerEnvelope() : null);
+            starting();
+            return Run(setup, started);
         }
 
-        public int Uninstall(InnoInstallation installation)
+        internal static ProcessStartInfo CreateInstallStartInfo(string installer, InnoInstallation? original, string? schoolPreset)
+        {
+            const string silentSetup = "/VERYSILENT /SP- /LANG=chinesesimplified /SUPPRESSMSGBOXES " +
+                "/NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS";
+            string arguments = silentSetup;
+            if (original is not null) arguments += " /DIR=\"" + original.Root + "\"";
+            else if (schoolPreset is not null) arguments += " /NPSCHOOLACCESS=" + schoolPreset;
+            return CreateStartInfo(installer, arguments, elevated: true);
+        }
+
+        public int Uninstall(InnoInstallation installation, Action starting, Action started, Guid? uninstallAttempt = null)
         {
             var live = Inspect();
             if (!SameInstallation(live, installation) || live.BlockReason is not null) throw new UpdateException("INSTALLATION_CHANGED");
+            if (live.UninstallProtection != "UNMANAGED" &&
+                (live.UninstallProtection != "MANAGED" || uninstallAttempt is null || uninstallAttempt == Guid.Empty))
+                throw new UpdateException("UNINSTALL_SCHOOL_VERIFICATION_REQUIRED");
             using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
             using var registered = hive.OpenSubKey(InnoInstallation.UninstallKey);
             var value = registered?.GetValue("UninstallString") as string;
@@ -72,7 +90,32 @@ namespace NPDownloader.Core
                 !FileSafety.SamePath(path, FileSafety.Member(installation.Root, file)) ||
                 !WindowsInstallAccess.IsProtectedFile(path))
                 throw new UpdateException("UNSAFE_LOCATION");
-            return Run(path, "", true, true);
+            starting();
+            string args = uninstallAttempt is { } attempt ? "/NPUNINSTALLATTEMPT=" + attempt.ToString("D") : "";
+            return Run(path, args, true, started);
+        }
+
+        private static string ReadUninstallProtection(InnoInstallation installation)
+        {
+            using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = hive.OpenSubKey(@"Software\NPEduTools\Installer");
+            if (key?.GetValue("ManagedUninstallProtocol") is not 1) return "LEGACY";
+            if (key.GetValue("ManagedUninstallRoot") is not string root || !FileSafety.SamePath(root, installation.Root) ||
+                key.GetValue("ManagedUninstallBinding") is not string { Length: > 0 and <= 8192 } body) return "UNKNOWN";
+            try
+            {
+                using var stream = new MemoryStream(Encoding.UTF8.GetBytes(body), writable: false);
+                var record = new DataContractJsonSerializer(typeof(UninstallBindingRecord)).ReadObject(stream) as UninstallBindingRecord;
+                return record is { InstallId: var id, Status: "UNMANAGED" or "MANAGED" } && id != Guid.Empty ? record.Status : "UNKNOWN";
+            }
+            catch (Exception error) when (error is SerializationException or System.Xml.XmlException) { return "UNKNOWN"; }
+        }
+
+        [DataContract]
+        private sealed class UninstallBindingRecord
+        {
+            [DataMember] public Guid InstallId { get; set; }
+            [DataMember] public string? Status { get; set; }
         }
 
         public void Open(InnoInstallation installation)
@@ -80,7 +123,7 @@ namespace NPDownloader.Core
             if (!SameInstallation(Inspect(), installation)) throw new UpdateException("INSTALLATION_CHANGED");
             string path = FileSafety.Member(installation.Root, "app/NPEduTools.App.exe");
             if (!WindowsInstallAccess.IsProtectedFile(path)) throw new UpdateException("UNSAFE_LOCATION");
-            Run(path, "", false, false);
+            Run(path, "", false);
         }
 
         internal static bool SameInstallation(LocalInstallation live, InnoInstallation? expected) => expected is null
@@ -108,15 +151,51 @@ namespace NPDownloader.Core
             catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return false; }
         }
 
-        private static int Run(string executable, string arguments, bool elevated, bool wait)
+        internal static bool HasInstalledTools()
         {
-            using var process = Process.Start(new ProcessStartInfo(executable, arguments)
+            try { return InnoInstallation.Detect() is not null; }
+            catch (Exception error) when (IsMachineError(error)) { return false; }
+        }
+
+        internal static bool InstalledToolsSupportProvisioning()
+        {
+            try
+            {
+                using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var key = hive.OpenSubKey("Software\\NPEduTools\\Installer");
+                return key?.GetValue("SchoolAccessProvisioningVersion") is 1 && HasInstalledTools();
+            }
+            catch (Exception error) when (IsMachineError(error)) { return false; }
+        }
+
+        internal static void DeliverSchoolAccess(string envelope)
+        {
+            var installed = InnoInstallation.Detect() ?? throw new UpdateException("INSTALLATION_UNSUPPORTED");
+            string path = FileSafety.Member(installed.Root, "app/NPEduTools.App.exe");
+            if (!WindowsInstallAccess.IsProtectedFile(path) || !InstalledToolsSupportProvisioning())
+                throw new UpdateException("UNSAFE_LOCATION");
+            using var directories = new WindowsFileLease(Path.GetDirectoryName(path)!);
+            using var file = WindowsFileLease.ProtectFile(path);
+            if (Run(path, "--provision-school-access " + envelope, true, () => { }) != 0)
+                throw new IOException("设备级预设未交付。");
+        }
+
+        private static ProcessStartInfo CreateStartInfo(string executable, string arguments, bool elevated) =>
+            new(executable, arguments)
             {
                 WorkingDirectory = elevated ? Environment.SystemDirectory : Path.GetDirectoryName(executable)!,
                 UseShellExecute = elevated,
                 Verb = elevated ? "runas" : ""
-            }) ?? throw new UpdateException("OPERATION_UNCONFIRMED");
-            if (!wait) return 0;
+            };
+
+        private static int Run(string executable, string arguments, bool elevated, Action? started = null) =>
+            Run(CreateStartInfo(executable, arguments, elevated), started);
+
+        private static int Run(ProcessStartInfo startInfo, Action? started)
+        {
+            using var process = Process.Start(startInfo) ?? throw new UpdateException("OPERATION_UNCONFIRMED");
+            if (started is null) return 0;
+            started();
             process.WaitForExit();
             return process.ExitCode;
         }

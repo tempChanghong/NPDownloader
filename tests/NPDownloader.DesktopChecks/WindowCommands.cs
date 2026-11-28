@@ -6,7 +6,10 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using NPDownloader.App;
@@ -69,7 +72,8 @@ internal static partial class Program
             if (!ObjectName(GetThreadDesktop(GetCurrentThreadId())).StartsWith(DesktopPrefix, StringComparison.Ordinal))
                 throw new InvalidOperationException("The test window may only appear on its isolated desktop.");
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            var window = new MainWindow { Width = 714, Height = 519 };
+            string roleFile = report + ".software-use";
+            var window = new MainWindow(roleFile) { Width = 714, Height = 519 };
             bool closed = false;
             window.Closed += (_, _) => closed = true;
             window.Show();
@@ -81,6 +85,7 @@ internal static partial class Program
                 var maximize = Part<Button>(window, "MaximizeRestoreButton");
                 var handle = new WindowInteropHelper(window).Handle;
                 Check(handle != IntPtr.Zero, "native HWND created on isolated desktop");
+                CheckUseInput(window, view, roleFile, HwndSource.FromHwnd(handle));
                 Click(maximize);
                 Drain();
                 Check(window.WindowState == WindowState.Maximized && AutomationProperties.GetName(maximize) == "还原",
@@ -108,6 +113,7 @@ internal static partial class Program
             {
                 operation.SetValue(view, idle);
                 if (!closed) window.Close();
+                File.Delete(roleFile);
             }
             return 0;
         }
@@ -115,6 +121,64 @@ internal static partial class Program
         {
             Console.Error.WriteLine(error.GetBaseException().Message);
             return 1;
+        }
+    }
+
+    private static void CheckUseInput(MainWindow window, SoftwareCenterView view, string path, HwndSource source)
+    {
+        var classroom = Part<RadioButton>(view, "ToolsRoleButton");
+        var administrator = Part<RadioButton>(view, "AdminRoleButton");
+        var confirm = Part<Button>(view, "ConfirmUseButton");
+        var chooser = Part<FrameworkElement>(view, "RoleChooser");
+        var change = Part<Button>(window, "SoftwareRoleButton");
+        var cancel = Part<Button>(view, "CancelUseButton");
+
+        SelectFromTouchTarget(classroom);
+        Check(classroom.IsChecked == true && !File.Exists(path) && chooser.IsVisible, "card tap target selects without saving");
+        PressKey(classroom, Key.Right);
+        Check(administrator.IsChecked == true && classroom.IsChecked == false && !File.Exists(path),
+            "keyboard arrow selects exactly one role without saving");
+        PressKey(administrator, Key.Enter);
+        Check(administrator.IsChecked == true && chooser.IsVisible && !File.Exists(path), "Enter on a card cannot confirm");
+        Check(confirm.IsVisible && confirm.IsEnabled && !confirm.IsDefault, "confirmation is available as a distinct keyboard stop");
+        PressKey(confirm, Key.Enter);
+        Check(SoftwareUsePreference.Read(path) == SoftwareUse.Administrator && !chooser.IsVisible,
+            "keyboard Enter confirms on the footer button");
+
+        Click(change);
+        Drain();
+        Check(administrator.IsChecked == true && cancel.IsVisible, "existing use is selected when entering change mode");
+        SelectFromTouchTarget(classroom);
+        PressKey(classroom, Key.Escape);
+        Check(!chooser.IsVisible && SoftwareUsePreference.Read(path) == SoftwareUse.Administrator,
+            "Escape cancels a change and preserves the confirmed use");
+        Click(change);
+        PressKey(administrator, Key.Left);
+        Click(cancel);
+        Check(!chooser.IsVisible && SoftwareUsePreference.Read(path) == SoftwareUse.Administrator,
+            "footer Cancel preserves the confirmed use after a keyboard choice");
+
+        void SelectFromTouchTarget(RadioButton card)
+        {
+            // Use a non-text point on the complete card, then exercise WPF's native single-selection provider.
+            var found = card.InputHitTest(new Point(card.ActualWidth - 18, card.ActualHeight - 18)) as DependencyObject;
+            Check(found is not null && (ReferenceEquals(found, card) || card.IsAncestorOf(found)) &&
+                card.ActualHeight >= 44, "the whole role card is a usable touch target");
+            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(card);
+            ((ISelectionItemProvider)peer.GetPattern(PatternInterface.SelectionItem)).Select();
+            Drain();
+        }
+
+        void PressKey(UIElement target, Key key)
+        {
+            var input = new KeyEventArgs(Keyboard.PrimaryDevice, source, 1, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            target.RaiseEvent(input);
+            if (!input.Handled)
+            {
+                input.RoutedEvent = Keyboard.KeyDownEvent;
+                target.RaiseEvent(input);
+            }
+            Drain();
         }
     }
 

@@ -78,7 +78,7 @@ namespace NPDownloader.Core
         {
             return VerifyMetadata(directory, out var lines) == identity && VerifyInstalledFiles(installed, lines[3], lines[5]);
         }
-        private static bool VerifyInstalledFiles(InnoInstallation installed, string version, string manifestHash)
+        internal static bool VerifyInstalledFiles(InnoInstallation installed, string version, string manifestHash)
         {
             if (installed == null || installed.Version != version) return false;
             try

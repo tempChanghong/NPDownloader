@@ -1,5 +1,6 @@
 using System;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -23,6 +24,8 @@ namespace NPDownloader.App
 
         private CardMode _mode;
         private bool _folded;
+        private bool _optionsOpen;
+        private bool _applyingPreset;
         private SchoolAccessDraft? _importedDraft;
         private string? _sourcePath;
 
@@ -33,6 +36,14 @@ namespace NPDownloader.App
             Render();
         }
 
+        internal void RefreshSavedPreset()
+        {
+            if (_applyingPreset) return;
+            string status = SchoolAccessPreset.ReadDeliveryStatus();
+            SavedPresetStatus.Text = status;
+            SavedPresetStatus.Visibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         internal void ApplyResponsiveLayout(bool narrow)
         {
             ActionColumn.Width = narrow ? new GridLength(0) : GridLength.Auto;
@@ -41,6 +52,14 @@ namespace NPDownloader.App
             ActionPanel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
             ActionPanel.Margin = narrow ? new Thickness(0, 8, 0, 0) : new Thickness(0);
             InfoPanel.Margin = narrow ? new Thickness(0) : new Thickness(0, 0, 18, 0);
+        }
+
+        private void OpenPresetOptionsClicked(object sender, RoutedEventArgs e)
+        {
+            if (_mode != CardMode.Idle) return;
+            _optionsOpen = !_optionsOpen;
+            Render();
+            if (_optionsOpen) PresetOptionsPanel.BringIntoView();
         }
 
         private void FoldPresetClicked(object sender, RoutedEventArgs e)
@@ -71,6 +90,7 @@ namespace NPDownloader.App
             _sourcePath = null;
             _mode = CardMode.Editing;
             _folded = false;
+            _optionsOpen = false;
             SetFeedback(null);
             Render();
             BackendUrlBox.Focus();
@@ -96,6 +116,7 @@ namespace NPDownloader.App
                 _sourcePath = dialog.FileName;
                 _mode = CardMode.Preview;
                 _folded = false;
+                _optionsOpen = false;
                 SetFeedback(null);
                 Render();
                 ApplyPresetButton.Focus();
@@ -108,7 +129,7 @@ namespace NPDownloader.App
 
         private void ExportPresetClicked(object sender, RoutedEventArgs e)
         {
-            if (!TryGetActiveDraft(out var draft)) return;
+            if (_applyingPreset || !TryGetActiveDraft(out var draft)) return;
 
             var dialog = new SaveFileDialog
             {
@@ -140,18 +161,29 @@ namespace NPDownloader.App
             }
         }
 
-        private void ApplyPresetClicked(object sender, RoutedEventArgs e)
+        private async void ApplyPresetClicked(object sender, RoutedEventArgs e)
         {
-            if (!TryGetActiveDraft(out var draft)) return;
+            if (_applyingPreset || !TryGetActiveDraft(out var draft)) return;
 
+            _applyingPreset = true;
+            SetFeedback(null);
+            Render();
             try
             {
-                SchoolAccessPreset.SaveForTools(draft);
-                SetFeedback("已保存给本机 NPEduTools。请在首次设置中核对服务并确认配对。", isError: false);
+                await Task.Run(() => SchoolAccessPreset.UseOnThisDevice(draft));
+                SetFeedback(null);
             }
+            catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
+            { SetFeedback("已暂存，Windows 的设备级交付已取消。可稍后重试。", isError: false); }
             catch (Exception ex)
             {
-                SetFeedback($"保存学校接入预设失败：{SanitizeError(ex)}", isError: true);
+                SetFeedback($"未能完成学校接入交付：{SanitizeError(ex)}", isError: true);
+            }
+            finally
+            {
+                _applyingPreset = false;
+                RefreshSavedPreset();
+                Render();
             }
         }
 
@@ -161,10 +193,11 @@ namespace NPDownloader.App
             _sourcePath = null;
             _mode = CardMode.Idle;
             _folded = false;
+            _optionsOpen = false;
             ClearEditorInputs();
             Render();
             SetFeedback(null);
-            CreatePresetButton.Focus();
+            OpenPresetOptionsButton.Focus();
         }
 
         private bool TryGetActiveDraft(out SchoolAccessDraft draft)
@@ -209,7 +242,9 @@ namespace NPDownloader.App
             bool preview = !_folded && _mode == CardMode.Preview && _importedDraft is not null;
 
             ActionPanel.Visibility = idle || _folded ? Visibility.Visible : Visibility.Collapsed;
-            CreatePresetButton.Visibility = ImportPresetButton.Visibility = idle ? Visibility.Visible : Visibility.Collapsed;
+            OpenPresetOptionsButton.Visibility = idle ? Visibility.Visible : Visibility.Collapsed;
+            OpenPresetOptionsButton.Content = _optionsOpen ? "收起设置" : "打开设置";
+            PresetOptionsPanel.Visibility = idle && _optionsOpen ? Visibility.Visible : Visibility.Collapsed;
             ContinuePresetButton.Visibility = _folded ? Visibility.Visible : Visibility.Collapsed;
             FoldPresetButton.Visibility = editing || preview ? Visibility.Visible : Visibility.Collapsed;
             MorePresetButton.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
@@ -218,10 +253,15 @@ namespace NPDownloader.App
             EditorFieldsPanel.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
             PreviewPanel.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
             ReplacePresetButton.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
+            ApplyPresetButton.IsEnabled = CancelPresetButton.IsEnabled = ReplacePresetButton.IsEnabled =
+                FoldPresetButton.IsEnabled = EditorFieldsPanel.IsEnabled = ExportPresetButton.IsEnabled =
+                MorePresetButton.IsEnabled = !_applyingPreset;
+            ApplyPresetButton.Content = _applyingPreset ? "正在交付…" : "用于本机";
 
             ApplyPresetButton.Style = (Style)FindResource(preview ? "TouchPrimary" : "TouchAction");
 
-            FeedbackText.Visibility = !_folded && FeedbackText.Text.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
+            FeedbackText.Visibility = !_folded && (!idle || _optionsOpen) && FeedbackText.Text.Length != 0
+                ? Visibility.Visible : Visibility.Collapsed;
             if (preview && _importedDraft is { } draft)
             {
                 PreviewSchoolNameText.Text = $"学校名称：{draft.SchoolName}";
