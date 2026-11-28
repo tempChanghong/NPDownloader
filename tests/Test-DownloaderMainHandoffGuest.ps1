@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Root, [switch]$Cloud)
+﻿param([Parameter(Mandatory)][string]$Root, [switch]$Cloud, [switch]$RecoverInterrupted)
 $ErrorActionPreference='Stop'
 $Root = [IO.Path]::GetFullPath($Root).TrimEnd('\')
 if ($Root -notmatch '(?i)^C:\\Windows\\Temp\\NPDownloader-SelfUpgrade-Handoff-[a-z0-9-]+$' -or
@@ -28,7 +28,7 @@ $machine='HKLM:\Software\NovarkPower\NPDownloader\SelfUpgrade\Attempts'
 $reg='HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{57A6ECBB-5785-4E4C-AA24-AE1FC884FD35}_is1'
 $lock='C:\ProgramData\NPDownloader\Managed\worker.lock'
 $checks=[Collections.Generic.List[string]]::new()
-$report=[ordered]@{ checks=@(); setupId=$null; observed=@(); result='FAILED'; error=$null }
+$report=[ordered]@{ checks=@(); setupId=$null; observed=@(); recovery=$null; result='FAILED'; error=$null }
 function Check($name,[bool]$ok) {
   if(!$ok){throw "FAIL: $name"}
   $checks.Add($name)
@@ -190,16 +190,97 @@ try {
       @(Get-Content (Join-Path $Root 'requests.txt')).Count -eq $requestsBefore)
   }
 
-  Pick $app 'upgrade.exe'
+  $cloudRepair = $false
+  if ($RecoverInterrupted) {
+    if (!$Cloud) { throw 'Recovery regression needs the signed loopback feed.' }
+    $null=$app.process.CloseMainWindow()
+    if (!$app.process.WaitForExit(8000)) { throw 'Could not close the fixture application.' }
+    # Recreate a known mix of original and target components after an interrupted installation.
+    $record=($rowData.Record -split '\|')
+    $targetUi=Join-Path $Root 'target-app.exe'
+    Check 'fixture target application matches the original installer record' (
+      (Get-FileHash -LiteralPath $targetUi).Hash -ieq $record[6])
+    [IO.File]::Copy($targetUi,$appPath,$true)
+    Set-ItemProperty -LiteralPath $reg -Name DisplayVersion -Value '1.0.0.2'
+    $stage=Join-Path (Join-Path $env:ProgramData "NPDownloader\Managed\SelfUpgrade\$id") 'upgrade.exe'
+    $stagedHash=(Get-FileHash -LiteralPath $stage).Hash
+    Check 'protected staging belongs to the exact pending operation' (
+      $stagedHash -ieq (Get-FileHash -LiteralPath (Join-Path $Root 'upgrade.exe')).Hash)
+    [IO.File]::WriteAllBytes($stage,[byte[]]@(0x4D,0x5A))
+
+    $app=Launch
+    $review=WaitFor {$text=State $app;if($text -like "*结果待核对*$id*"){$text}}
+    $report.observed+=@($review)
+    CloudMode 'renewed'
+    CloudClick $app
+    $offer=WaitFor {
+      if ((Find $app.root SelfUpgradeCloudActionButton).Current.Name -eq '下载更新') { 'true' }
+      elseif ((State $app) -like '*暂无可用*') { 'false' }
+    }
+    $cloudRepair=$offer -eq 'true'
+    $report.observed+=@(State $app)
+    if ($cloudRepair) { CloudClick $app }
+  }
+  if (!$cloudRepair) { Pick $app 'upgrade.exe' }
   [void](WaitFor {(State $app) -like '*签名已验证*'})
   InvokeButton (Find $app.root SelfUpgradePrimaryActionButton)
-  [void](WaitFor {(Get-ItemPropertyValue -LiteralPath $row -Name Phase -ErrorAction SilentlyContinue) -eq 'APPLIED'} 25)
+  $acceptedFixtureWarning=$false
+  if ($RecoverInterrupted) {
+    $windowOrPhase=WaitFor {
+      $state=Get-ItemProperty -LiteralPath $row
+      if ($state.Phase -in @('APPLIED','ABORTED')) { return $state.Phase }
+      if ($state.Phase -ne 'STARTING') { return }
+      $owner=Get-Process -Id ([int]$state.WorkerPid) -ErrorAction SilentlyContinue
+      if (!$owner -or $owner.SessionId -ne 0 -or
+          $owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString() -ne $state.WorkerStamp) { return }
+      $filter=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$owner.Id)
+      $desktop=[Windows.Automation.AutomationElement]::RootElement
+      $dialog=$desktop.FindFirst([Windows.Automation.TreeScope]::Children,$filter)
+      if ($dialog -and $dialog.Current.ClassName -eq '#32770' -and
+          $dialog.Current.Name -in @('打开文件 - 安全警告','Open File - Security Warning') -and
+          (Get-CimInstance Win32_Process -Filter "ProcessId=$($owner.Id)").ExecutablePath -eq $worker) { return $dialog }
+    } 23
+    if ($windowOrPhase -is [Windows.Automation.AutomationElement]) {
+      $shownPath=(Find $windowOrPhase '4419').Current.Name
+      $publisher=(Find $windowOrPhase '4421').Current.Name
+      $shownSignature=Get-AuthenticodeSignature -LiteralPath $stage
+      Check 'normal Windows warning identifies only the signed installer for the current guest fixture' (
+        $shownPath -like "*$($id.Substring(1))\upgrade.exe" -and
+        $publisher -like '*NPDownloader Handoff Isolated Cloud Fixture*' -and
+        $shownSignature.Status -eq 'Valid' -and $shownSignature.SignerCertificate.Thumbprint -eq $testSigner.SignerCertificate.Thumbprint -and
+        (Get-FileHash -LiteralPath $stage).Hash -ieq $stagedHash)
+      $button=Find $windowOrPhase '4426'
+      Check 'clicked the native Run button for the exact signed test file' ($button -and
+        [GuestUi]::PostMessage([IntPtr]$windowOrPhase.Current.NativeWindowHandle,273,[IntPtr]4426,[IntPtr]$button.Current.NativeWindowHandle))
+      $acceptedFixtureWarning=$true
+    }
+  }
+  $phase=WaitFor {
+    $value=Get-ItemPropertyValue -LiteralPath $row -Name Phase -ErrorAction SilentlyContinue
+    if($value -in @('APPLIED','ABORTED')){$value}
+  } 25
+  if ($RecoverInterrupted) {
+    $report.recovery=[ordered]@{cloudOffer=$cloudRepair; terminalPhase=$phase; acceptedFixtureWarning=$acceptedFixtureWarning;
+      originalId=(([IO.File]::ReadAllText($pending) -split '\|')[0]);
+      protectedCopyRestored=((Get-FileHash -LiteralPath $stage).Hash -ieq $stagedHash)}
+    Check 'same-version signed cloud release can recover the original mixed install' $cloudRepair
+    Check 'retry replaced the damaged staged installer with freshly verified bytes' $report.recovery.protectedCopyRestored
+  }
+  Check 'same operation reached APPLIED' ($phase -eq 'APPLIED')
   Check 'original user-approved resume applied target version' ((Get-ItemPropertyValue $reg DisplayVersion) -eq '1.0.0.2')
   Check 'resume preserved operation number' (([IO.File]::ReadAllText($pending) -split '\|')[0] -eq $id)
   $app=Launch
   $success=WaitFor {$text=State $app;if($text -like '*已核对升级完成*' -and $text -like "*$id*"){$text}}
   $report.observed+=@($success)
   Check 'new main window verified installed files against the same receipt' ($success -like "*$id*")
+  if ($RecoverInterrupted) {
+    $assetGetsBefore=@(Get-Content (Join-Path $Root 'requests.txt') | Where-Object {$_ -like '*/releases/*'}).Count
+    CloudClick $app
+    [void](WaitFor {(State $app) -like '*暂无可用*'})
+    Check 'completed attempt does not offer same-version download again' (
+      @(Get-Content (Join-Path $Root 'requests.txt') | Where-Object {$_ -like '*/releases/*'}).Count -eq $assetGetsBefore -and
+      ([IO.File]::ReadAllText($pending) -split '\|')[0] -eq $id)
+  }
   $report.result='PASSED'
 }
 catch { $report.error=($_|Format-List * -Force|Out-String); if($app){try{$report.observed+=@(State $app)}catch{}} }

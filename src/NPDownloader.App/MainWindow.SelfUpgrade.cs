@@ -32,7 +32,7 @@ namespace NPDownloader.App
         private static string SelfState => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "NPDownloader", "SelfUpgrade");
         private string PendingFile => Path.Combine(SelfState, "pending.txt");
-        private bool OtherMaintenanceRunning => SoftwareCenter.IsChangingInstallation || _recovering || _consenting;
+        private bool OtherMaintenanceRunning => SoftwareCenter.HasActiveMaintenance || _recovering || _consenting;
 
         private void SetupSelfUpgrade()
         {
@@ -189,15 +189,23 @@ namespace NPDownloader.App
             selected.Digest = SelfUpgrade.CheckPackage(selected.Path, selected.CloudRelease?.Hash, out selected.Target);
             if (selected.CloudRelease is { } cloud && selected.Target != cloud.Version)
                 throw new UpdateException("SELF_CLOUD_PACKAGE");
-            if (_selfPending is { } prior && Outcome(prior) != "APPLIED")
+            if (UnfinishedSelfUpgrade() is { } prior)
             {
-                if (!FileSafety.Names.Equals(prior.Digest, selected.Digest) || prior.Target != selected.Target)
-                    throw new UpdateException("SELF_PENDING_OTHER");
+                RequireOriginalPackage(prior, selected.Target, selected.Digest);
                 selected.Id = prior.Id;
                 selected.Original = prior.Original;
             }
             else if (Version.Parse(selected.Target) <= Version.Parse(selected.Original))
                 throw new UpdateException("SELF_NOT_NEWER");
+        }
+
+        private UpgradeSelection? UnfinishedSelfUpgrade() =>
+            _selfPending is { } prior && Outcome(prior) != "APPLIED" ? prior : null;
+
+        private static void RequireOriginalPackage(UpgradeSelection prior, string target, string hash)
+        {
+            if (prior.Target != target || !FileSafety.Names.Equals(prior.Digest, hash))
+                throw new UpdateException("SELF_PENDING_OTHER");
         }
 
         private void PresentSelfCandidate(UpgradeSelection selected)
@@ -226,15 +234,15 @@ namespace NPDownloader.App
                 {
                     var latest = await feed.ReadAsync(transfer.Token);
                     transfer.Token.ThrowIfCancellationRequested();
-                    if (latest == null || Version.Parse(latest.Version) <= Version.Parse(_selfVersion))
+                    var prior = UnfinishedSelfUpgrade();
+                    if (latest == null || (prior == null && Version.Parse(latest.Version) <= Version.Parse(_selfVersion)))
                         _selfFeedback = "暂无可用的云端更新。仍可选择本地升级 EXE。";
-                    else if (_selfPending is { } prior && Outcome(prior) != "APPLIED" &&
-                        (prior.Target != latest.Version || !FileSafety.Names.Equals(prior.Digest, latest.Hash)))
-                        throw new UpdateException("SELF_PENDING_OTHER");
                     else
                     {
+                        if (prior != null) RequireOriginalPackage(prior, latest.Version, latest.Hash);
                         _selfRelease = latest;
-                        _selfFeedback = $"云端可用版本 {latest.Version}。";
+                        _selfFeedback = prior == null ? $"云端可用版本 {latest.Version}。" :
+                            $"可下载原升级包 {latest.Version}，确认后继续原操作。";
                     }
                     return;
                 }

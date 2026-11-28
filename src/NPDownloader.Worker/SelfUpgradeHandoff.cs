@@ -77,9 +77,7 @@ namespace NPDownloader.Worker
                 attempt.Flush();
                 try
                 {
-                    if (!File.Exists(file)) SelfUpgrade.CopyPackage(source, file);
-                    SelfUpgrade.CheckPackage(file, digest, out var version);
-                    if (target != version) throw new UpdateException("SELF_PACKAGE_CHANGED");
+                    PrepareInstaller(source, folder, file, digest, target);
                     using (var child = Process.Start(new ProcessStartInfo(file,
                         "/HANDOFF=" + id.ToString("N") + " /LAUNCH=" + launch.ToString("N") + " /SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS" +
                         " /LOG=\"" + Path.Combine(folder, "upgrade.log") + "\"")
@@ -96,6 +94,38 @@ namespace NPDownloader.Worker
                     return 1;
                 }
             }
+        }
+
+        private static void PrepareInstaller(string source, string folder, string staged, string digest, string target)
+        {
+            using var directories = new WindowsFileLease(folder);
+            bool exists = File.Exists(staged);
+            if (exists)
+            {
+                try
+                {
+                    VerifyInstaller(staged, digest, target);
+                    return;
+                }
+                catch (UpdateException error) when (error.Code is "SELF_PACKAGE_INVALID" or "SELF_PACKAGE_CHANGED") { }
+            }
+
+            // Only replace the prior copy after the selected source has passed every check in the protected directory.
+            string fresh = FileSafety.Member(folder, "stage-" + Guid.NewGuid().ToString("N") + ".exe");
+            try
+            {
+                SelfUpgrade.CopyPackage(source, fresh);
+                VerifyInstaller(fresh, digest, target);
+                if (exists) File.Replace(fresh, staged, null);
+                else File.Move(fresh, staged);
+            }
+            finally { File.Delete(fresh); }
+        }
+
+        private static void VerifyInstaller(string path, string digest, string target)
+        {
+            SelfUpgrade.CheckPackage(path, digest, out var version);
+            if (version != target) throw new UpdateException("SELF_PACKAGE_CHANGED");
         }
     }
 }

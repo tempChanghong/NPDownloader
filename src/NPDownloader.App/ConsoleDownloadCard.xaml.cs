@@ -42,6 +42,7 @@ namespace NPDownloader.App
 
         internal event Action? StateChanged;
 
+        internal bool IsChangingInstallation => _installing || _uninstalling;
         internal bool IsBusy => _readingZip || _readingSetup || _downloading || _checking || _uninstalling;
         internal string? CloudProblem
         {

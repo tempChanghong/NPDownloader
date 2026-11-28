@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Root)
+param([Parameter(Mandatory)][string]$Root, [switch]$RecoverInterrupted)
 $ErrorActionPreference = 'Stop'
 $Root = [IO.Path]::GetFullPath($Root)
 $os = Get-CimInstance Win32_OperatingSystem
@@ -94,7 +94,9 @@ try {
     $setupStarted = $true
     RunSetup $baseline 'baseline'
     $script = Join-Path $Root 'Test-DownloaderMainHandoffGuest.ps1'
-    $ui = StartOwned "$PSHOME\powershell.exe" ('-NoProfile -NonInteractive -ExecutionPolicy AllSigned -File "' + $script + '" -Root "' + $Root + '" -Cloud')
+    $uiArgs = '-NoProfile -NonInteractive -ExecutionPolicy AllSigned -File "' + $script + '" -Root "' + $Root + '" -Cloud'
+    if ($RecoverInterrupted) { $uiArgs += ' -RecoverInterrupted' }
+    $ui = StartOwned "$PSHOME\powershell.exe" $uiArgs
     try {
         if (!$ui.WaitForExit(180000)) { $ui.Kill(); throw 'Timed out waiting for the guest WPF checks.' }
         $report.ui = Get-Content -LiteralPath (Join-Path $Root 'handoff-result.json') -Raw | ConvertFrom-Json

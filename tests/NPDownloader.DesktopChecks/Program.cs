@@ -35,6 +35,7 @@ internal static partial class Program
             if (selfUpgradeOnly)
             {
                 CheckSelfUpgradeLayout(evidence);
+                CheckSelfUpgradeMaintenanceGuard(evidence);
                 return 0;
             }
             if (brandHomeOnly)
@@ -54,6 +55,7 @@ internal static partial class Program
                 "explicit mirrors and disabled release sources survive configuration resolution");
             CheckLayout(args[0]);
             CheckSelfUpgradeLayout(args[0]);
+            CheckSelfUpgradeMaintenanceGuard(args[0]);
             CheckSoftwareOperations(args[0]);
             return 0;
         }
@@ -62,6 +64,33 @@ internal static partial class Program
             Console.Error.WriteLine(error.GetBaseException().Message);
             return 1;
         }
+    }
+
+    private static void CheckSelfUpgradeMaintenanceGuard(string output)
+    {
+        var window = new MainWindow(Path.Combine(output, "unused-self-upgrade-maintenance-role.txt"));
+        var console = Part<ConsoleDownloadCard>(Part<SoftwareCenterView>(window, "SoftwareCenter"), "ConsoleCard");
+        var confirm = Part<Button>(Part<SelfUpgradeCard>(window, "SelfUpdate"), "PrimaryActionButton");
+        var details = Part<TextBlock>(Part<SelfUpgradeCard>(window, "SelfUpdate"), "DetailText");
+        var selection = New(typeof(MainWindow).GetNestedType("UpgradeSelection", BindingFlags.NonPublic));
+        Set(selection, "Name", "fixture.exe");
+        Set(window, "_selfSelection", selection);
+        Set(window, "_selfVersion", "invalid-fixture-version"); // Stops the idle scenario before any Windows launch.
+        Call(window, "DrawSelfUpgrade");
+        Click(confirm);
+        Check(details.Text.Contains("原安装状态已变化"), "idle confirmation reached baseline detection without starting a process");
+
+        Set(console, "_downloading", true);
+        Click(confirm);
+        Check(details.Text.Contains("原安装状态已变化"), "saving a portable ZIP does not block Downloader's own upgrade");
+        Set(console, "_installing", true);
+        Click(confirm);
+        Check(details.Text.Contains("维护操作正在进行"), "Console installation blocks Downloader's own upgrade");
+        Set(console, "_installing", false);
+        Set(console, "_downloading", false);
+        Set(console, "_uninstalling", true);
+        Click(confirm);
+        Check(details.Text.Contains("维护操作正在进行"), "Console uninstallation blocks Downloader's own upgrade");
     }
 
     private static void CheckSelfUpgradeLayout(string output)
