@@ -96,12 +96,14 @@ namespace NPDownloader.Core
         public bool Succeeded { get; } = succeeded;
     }
 
-    public sealed class ConsoleInstallState(string state, string? version, Version? fileVersion, string? problem, bool pending)
+    public sealed class ConsoleInstallState(string state, string? version, Version? fileVersion, string? problem, bool pending,
+        string? pendingAction = null)
     {
         public string State { get; } = state;
         public string? Version { get; } = version;
         public Version? FileVersion { get; } = fileVersion;
         public string? Problem { get; } = problem;
         public bool Pending { get; } = pending;
+        public string? PendingAction { get; } = pendingAction;
     }
 }

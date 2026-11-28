@@ -20,7 +20,7 @@ using System.Windows.Threading;
 using NPDownloader.App;
 using NPDownloader.Core;
 
-internal static class Program
+internal static partial class Program
 {
     private static readonly List<string> Checks = new();
     private static string _output;
@@ -33,6 +33,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length != 0 && args[0].StartsWith("--uninstall-", StringComparison.Ordinal))
+            return RunUninstallFixture(args);
         if (args.Length != 4 || args[0] != "--isolated-guest") return 2;
         var identity = WindowsIdentity.GetCurrent();
         try

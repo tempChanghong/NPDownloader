@@ -21,10 +21,16 @@ namespace NPDownloader.Core
 
         private sealed class Attempt
         {
+            public string? Action { get; set; }
             public string Folder { get; set; } = "";
             public string Version { get; set; } = "";
             public string FileVersion { get; set; } = "";
             public string AppHash { get; set; } = "";
+            public string? UserSid { get; set; }
+            public string? Uninstaller { get; set; }
+            public string? UninstallerHash { get; set; }
+            public string? DataHash { get; set; }
+            public int? NativeExit { get; set; }
         }
 
         private static bool IsStandardLaunch()
@@ -59,9 +65,11 @@ namespace NPDownloader.Core
             try
             {
                 FileSafety.NoLinks(_stateRoot);
-                return Inspect(HasPending());
+                if (!HasPending()) return Inspect();
+                var state = Inspect(pending: true);
+                return new(state.State, state.Version, state.FileVersion, state.Problem, true, ReadAttempt()?.Action);
             }
-            catch (Exception error) when (Handled(error)) { return new("UNKNOWN", null, null, UnknownMessage, true); }
+            catch (Exception error) when (AttemptReadError(error)) { return new("UNKNOWN", null, null, UnknownMessage, true); }
         }
 
         private ConsoleInstallState Inspect(bool pending = false)
@@ -134,19 +142,31 @@ namespace NPDownloader.Core
                 string root = PrepareRoot();
                 using var directories = new WindowsFileLease(root);
                 using var operation = OperationLock(root);
-                if (!HasPending()) return new("本机没有待核对的安装。");
-                var attempt = new JavaScriptSerializer { MaxJsonLength = 2048, RecursionLimit = 4 }
-                    .Deserialize<Attempt>(FileSafety.Utf8.GetString(FileSafety.Read(AttemptPath, 2048)));
+                if (!HasPending()) return new("本机没有待核对的 Console 操作。");
+                var attempt = ReadAttempt();
                 if (attempt is null || !Guid.TryParseExact(attempt.Folder, "N", out _) ||
                     !FileSafety.ValidVersion(attempt.FileVersion) ||
                     !ConsoleSetupRelease.DisplayMatches(attempt.Version, new Version(attempt.FileVersion)) ||
                     !FileSafety.ValidHash(attempt.AppHash))
                     return PendingResult();
-                return Reconcile(attempt, null);
+                return attempt.Action switch
+                {
+                    null or "install" => Reconcile(attempt, null),
+                    "uninstall" => ReconcileUninstall(attempt),
+                    _ => PendingResult()
+                };
             }
-            catch (Exception error) when (Handled(error) || error is ArgumentException or InvalidOperationException)
+            catch (Exception error) when (AttemptReadError(error))
             { return PendingResult(); }
         }
+
+        private Attempt? ReadAttempt() => new JavaScriptSerializer { MaxJsonLength = 2048, RecursionLimit = 4 }
+            .Deserialize<Attempt>(FileSafety.Utf8.GetString(FileSafety.Read(AttemptPath, 2048)));
+
+        private void SaveAttempt(Attempt attempt) =>
+            FileSafety.Write(AttemptPath, FileSafety.Utf8.GetBytes(new JavaScriptSerializer().Serialize(attempt)));
+
+        private static bool AttemptReadError(Exception error) => Handled(error) || error is ArgumentException or InvalidOperationException;
 
         private ConsoleInstallResult Reconcile(Attempt attempt, int? exit)
         {
@@ -189,7 +209,7 @@ namespace NPDownloader.Core
         }
 
         private static ConsoleInstallResult PendingResult() =>
-            new("安装结果待核对，请用「核对本机」查看原操作。");
+            new("处理结果待核对，请用「核对本机」查看原操作。");
 
         private static void RemoveStage(string directory, string filename)
         {

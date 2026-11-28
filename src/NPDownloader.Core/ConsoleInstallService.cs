@@ -8,7 +8,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 
 namespace NPDownloader.Core
 {
@@ -192,7 +191,7 @@ namespace NPDownloader.Core
                 if (current.Problem is not null) return new(current.Problem);
 
                 var attempt = new Attempt { Folder = nonce, Version = release.Version, FileVersion = release.FileVersion.ToString(4), AppHash = release.AppHash };
-                FileSafety.Write(AttemptPath, FileSafety.Utf8.GetBytes(new JavaScriptSerializer().Serialize(attempt)));
+                SaveAttempt(attempt);
                 retain = true;
                 progress.Report(new("INSTALL"));
                 int exit;
