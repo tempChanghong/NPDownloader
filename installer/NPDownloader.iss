@@ -34,6 +34,7 @@ AppPublisher=Novark Power
 VersionInfoVersion={#SetupVersion}
 #ifdef DownloaderUpgrade
 VersionInfoDescription=NPDownloader 原位升级
+VersionInfoProductName=NPDownloader.SelfUpgrade.WinX64.Handoff1
 ShowLanguageDialog=no
 #else
 VersionInfoDescription=NPDownloader 首次安装
@@ -355,7 +356,12 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := Preflight(True);
-  if Result <> '' then ReleaseWorkerLock;
+  if Result <> '' then begin
+#ifdef DownloaderUpgrade
+    MarkHandoff('BLOCKED');
+#endif
+    ReleaseWorkerLock;
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -363,7 +369,12 @@ var Problem: String;
 begin
   if CurStep = ssInstall then begin
     Problem := Preflight(True);
-    if Problem <> '' then RaiseException(Problem);
+    if Problem <> '' then begin
+#ifdef DownloaderUpgrade
+      MarkHandoff('BLOCKED');
+#endif
+      RaiseException(Problem);
+    end;
 #ifdef DownloaderUpgrade
     BeginUpgrade;
 #endif
@@ -398,6 +409,9 @@ end;
 
 procedure DeinitializeSetup;
 begin
+#ifdef DownloaderUpgrade
+  if HandoffPhase = 'READY' then MarkHandoff('ABORTED');
+#endif
   ReleaseWorkerLock;
 end;
 

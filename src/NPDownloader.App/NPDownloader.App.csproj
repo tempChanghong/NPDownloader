@@ -16,6 +16,7 @@
     <ProjectReference Include="../NPDownloader.Core/NPDownloader.Core.csproj" />
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Configuration" />
+    <Reference Include="System.Net.Http" />
     <EmbeddedResource Condition="'$(ReleasePublicKeyFile)' != ''" Include="$(ReleasePublicKeyFile)" LogicalName="NPDownloader.Publisher.xml" />
   </ItemGroup>
 </Project>

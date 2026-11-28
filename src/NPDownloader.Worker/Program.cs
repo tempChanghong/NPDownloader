@@ -33,6 +33,7 @@ namespace NPDownloader.Worker
 
         private static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--launch-self-upgrade") return SelfUpgradeHandoff.Run(args);
             if (args.Length == 1 && args[0] == "--prepare-downloader-upgrade") return PrepareDownloaderUpgrade();
             bool recovery = args.Length == 1 && args[0] == "--recover";
             try

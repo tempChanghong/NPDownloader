@@ -158,7 +158,9 @@ begin
   Result := True;
 end;
 
-function InitializeSetup: Boolean;
+#include "NPDownloaderUpgradeHandoff.iss"
+
+function ReviewOrPrepareUpgrade: Boolean;
 var Fields: TArrayOfString;
     HasRecord, Readable, VerifyOnly: Boolean;
     Outcome: Integer;
@@ -183,13 +185,21 @@ begin
   if Readable then Message := FmtMessage(
     CustomMessage('UpgradeSummary'), [Fields[1], Fields[2], Message]);
   if not VerifyOnly and Readable and (Outcome <> UpgradeApplied) and CanResumeUpgrade(Fields) then begin
-    Result := ExpandConstant('{param:CONTINUEUPGRADE|0}') = '1';
+    Result := (HandoffKey <> '') or (ExpandConstant('{param:CONTINUEUPGRADE|0}') = '1');
     if not Result then
       Result := SuppressibleMsgBox(Message + #13#10#13#10 + CustomMessage('UpgradeResume'),
         mbConfirmation, MB_YESNO, IDNO) = IDYES;
     if Result then ApprovedUpgradeRecord := StringJoin('|', Fields);
   end else
     SuppressibleMsgBox(Message, mbInformation, MB_OK, IDOK);
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := ReadHandoff and ReviewOrPrepareUpgrade;
+  if HandoffKey = '' then Exit;
+  if Result then Result := WaitForHandoff;
+  if not Result then MarkHandoff('ABORTED');
 end;
 
 function UpgradeProblem: String;
@@ -227,6 +237,7 @@ begin
     if not ReadUpgradeRecord(Fields) or (ApprovedUpgradeRecord <> StringJoin('|', Fields)) or
         not CanResumeUpgrade(Fields) then
       RaiseException(CustomMessage('UpgradeBaseline'));
+    if not MarkHandoff('APPLYING') then RaiseException(CustomMessage('UpgradeRecordUnavailable'));
     Log('NPDownloader self-upgrade: RESUMING_ORIGINAL');
     Exit;
   end;
@@ -234,6 +245,9 @@ begin
       not RegWriteStringValue(RegistrationRoot, UpgradeResultKey, UpgradeResultValue,
         '1|' + Version + '|{#SetupVersion}|' + StringJoin('|', Hashes) +
         '|{#UpgradeUiHash}|{#UpgradeWorkerHash}|{#UpgradeCoreHash}') or not FlushUpgradeKey then
+    RaiseException(CustomMessage('UpgradeRecordUnavailable'));
+  if (HandoffKey <> '') and (
+      not ReadUpgradeRecord(Fields) or not HandoffWrite('Record', StringJoin('|', Fields)) or not MarkHandoff('APPLYING')) then
     RaiseException(CustomMessage('UpgradeRecordUnavailable'));
   Log('NPDownloader self-upgrade: RECORDED');
 #ifdef UpgradeInterruptFixture
@@ -247,6 +261,7 @@ begin
   if not ReadUpgradeRecord(Fields) or not MatchesUpgrade(Fields) or
       (UpgradeResult(Fields) <> UpgradeApplied) then
     RaiseException(ResultMessage(UpgradeUncertain));
+  if not MarkHandoff('APPLIED') then RaiseException(CustomMessage('UpgradeRecordUnavailable'));
   ResultMessage(UpgradeApplied);
 end;
 

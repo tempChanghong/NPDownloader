@@ -212,7 +212,7 @@
                                     Margin="12,0,0,0" Visibility="Collapsed" />
                 </Grid>
               </Border>
-              <ContentPresenter Grid.Row="1" ContentSource="SelectedContent" />
+              <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent" />
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="SelectedIndex" Value="0">
@@ -224,7 +224,12 @@
 
         <TabItem Header="NP 软件" Style="{StaticResource NavTabItem}"
                  AutomationProperties.AutomationId="SoftwareCenterTab">
-          <local:SoftwareCenterView x:Name="SoftwareCenter" />
+          <DockPanel>
+            <Button x:Name="SelfUpgradeReviewLink" DockPanel.Dock="Top" Style="{StaticResource QuietAction}"
+                    Margin="24,6,24,0" HorizontalAlignment="Left" Content="上次更新 · 核对结果"
+                    Visibility="Collapsed" Click="JumpToSelfUpgrade" />
+            <local:SoftwareCenterView x:Name="SoftwareCenter" />
+          </DockPanel>
         </TabItem>
 
         <TabItem Header="学校维护" Style="{StaticResource NavTabItem}"
@@ -244,6 +249,8 @@
                 <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource QuietAction}" Content="刷新状态"
                         VerticalAlignment="Center" Click="RefreshClicked" />
               </Grid>
+
+              <local:SelfUpgradeCard x:Name="SelfUpdate" Margin="0,0,0,14" />
 
               <local:SchoolAccessPresetCard x:Name="SchoolPresetCard" Margin="0,0,0,14" />
 

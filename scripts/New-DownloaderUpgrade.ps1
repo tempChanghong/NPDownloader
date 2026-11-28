@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][System.Security.Cryptography.X509Certificates.X509Certificate2]$CodeSigningCertificate,
     [Parameter(Mandatory)][string]$IsccPath,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [uri]$TimestampServer
+    [uri]$TimestampServer,
+    [System.Security.Cryptography.X509Certificates.X509Certificate2[]]$NextSelfUpgradeSignerCertificates
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,7 +30,8 @@ $repo = Split-Path $PSScriptRoot -Parent
 $scratch = [IO.Directory]::CreateTempSubdirectory('npdownloader-upgrade-').FullName
 try {
     $payload = Join-Path $scratch 'payload'
-    & "$PSScriptRoot/Publish-Downloader.ps1" -PublisherCertificate $PublisherCertificate -OutputDirectory $payload -Version $release |
+    $signers = @($CodeSigningCertificate) + @($NextSelfUpgradeSignerCertificates | Where-Object { $_ })
+    & "$PSScriptRoot/Publish-Downloader.ps1" -PublisherCertificate $PublisherCertificate -OutputDirectory $payload -Version $release -SelfUpgradeSignerCertificates $signers |
         Out-Host
     $files = [ordered]@{}
     foreach ($entry in @('NPDownloader.exe','NPDownloader.Worker.exe','NPDownloader.Core.dll')) {

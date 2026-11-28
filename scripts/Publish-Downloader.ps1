@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$SoftwareCatalogUri,
     [string]$ConsoleReleaseManifestUri,
-    [ValidatePattern('\A[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\z')][string]$Version
+    [ValidatePattern('\A[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\z')][string]$Version,
+    [System.Security.Cryptography.X509Certificates.X509Certificate2[]]$SelfUpgradeSignerCertificates
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -31,6 +32,12 @@ try {
     $keyPath = Join-Path $build 'publisher.xml'
     [IO.File]::WriteAllText($keyPath,$publicKey.ToXmlString($false),[Text.UTF8Encoding]::new($false))
     [string[]]$versionArguments = @(if ($Version) { "-p:Version=$Version" })
+    if ($SelfUpgradeSignerCertificates) {
+        $signers = Join-Path $build 'self-upgrade-signers.txt'
+        $SelfUpgradeSignerCertificates | ForEach-Object { $_.GetCertHashString('SHA256') } |
+            Sort-Object -Unique | Set-Content -LiteralPath $signers -Encoding ascii
+        $versionArguments += "-p:SelfUpgradeSignersFile=$signers"
+    }
     # A different file path alone does not invalidate all incremental resource outputs.
     # Rebuild the worker so the published binary always embeds this publisher.
     & dotnet build (Join-Path $repo 'src/NPDownloader.Worker/NPDownloader.Worker.csproj') -c Release -t:Rebuild --artifacts-path (Join-Path $build 'intermediate') "-p:ReleasePublicKeyFile=$keyPath" @versionArguments -o (Join-Path $build 'worker')

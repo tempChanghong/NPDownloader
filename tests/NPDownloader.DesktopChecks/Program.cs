@@ -27,10 +27,16 @@ internal static partial class Program
             if (args.Length == 2 && args[0] == "--probe-window-commands") return ProbeWindowCommands(args[1]);
             bool consoleCardOnly = args.Length == 2 && args[0] == "--console-card-layout";
             bool brandHomeOnly = args.Length == 2 && args[0] == "--brand-home";
-            if (!consoleCardOnly && !brandHomeOnly && args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
-            string evidence = consoleCardOnly || brandHomeOnly ? args[1] : args[0];
+            bool selfUpgradeOnly = args.Length == 2 && args[0] == "--self-upgrade-layout";
+            if (!consoleCardOnly && !brandHomeOnly && !selfUpgradeOnly && args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
+            string evidence = consoleCardOnly || brandHomeOnly || selfUpgradeOnly ? args[1] : args[0];
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             Directory.CreateDirectory(evidence);
+            if (selfUpgradeOnly)
+            {
+                CheckSelfUpgradeLayout(evidence);
+                return 0;
+            }
             if (brandHomeOnly)
             {
                 CheckBrandHome(evidence);
@@ -47,6 +53,7 @@ internal static partial class Program
                 ReleaseAddresses.ToolsCatalog("disabled") is null && ReleaseAddresses.ConsoleManifest("disabled") is null,
                 "explicit mirrors and disabled release sources survive configuration resolution");
             CheckLayout(args[0]);
+            CheckSelfUpgradeLayout(args[0]);
             CheckSoftwareOperations(args[0]);
             return 0;
         }
@@ -57,6 +64,35 @@ internal static partial class Program
         }
     }
 
+    private static void CheckSelfUpgradeLayout(string output)
+    {
+        var window = new MainWindow(Path.Combine(output, "unused-self-upgrade-role.txt"));
+        var root = (FrameworkElement)window.Content;
+        Part<TabControl>(window, "DownloaderTabs").SelectedIndex = 1;
+        var card = Part<SelfUpgradeCard>(window, "SelfUpdate");
+        var primary = Part<Button>(card, "PrimaryActionButton");
+        var review = Part<Button>(card, "ReviewButton");
+        var detail = Part<TextBlock>(card, "DetailText");
+
+        foreach (var size in new[] { new Size(700, 500), new Size(1024, 640) })
+        {
+            card.Render("1.0.0.1 → 1.0.0.2", "签名已验证。授权后由升级器接手。",
+                "超长的离线文件名称-NPDownloader-1.0.0.2-win-x64-upgrade.exe",
+                canImport: false, canConfirm: true, canReview: false, canCancel: true);
+            Layout(root, size);
+            Check(WithinViewport(primary, root, size) && (string)primary.Content == "更新并退出",
+                $"self-upgrade confirmation accessible at {size}");
+            Shot(root, size, 144, output, "self-upgrade-confirm");
+
+            const string operation = "b41382eb3eb04d349d01318a5f683407";
+            card.Render("1.0.0.1", "结果待核对。请先等待原升级器完成。\n操作编号 " + operation, null,
+                canImport: true, canConfirm: false, canReview: true, canCancel: false);
+            Layout(root, size);
+            Check(WithinViewport(review, root, size) && detail.Text.Contains(operation)
+                && detail.ActualHeight > 18, $"original review stays visible at {size}");
+            Shot(root, size, 144, output, "self-upgrade-review");
+        }
+    }
     private static void CheckLayout(string output)
     {
         string roleFile = Path.Combine(output, "role-" + Guid.NewGuid().ToString("N") + ".txt");
