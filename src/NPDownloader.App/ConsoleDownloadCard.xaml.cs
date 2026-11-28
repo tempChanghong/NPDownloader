@@ -240,6 +240,13 @@ namespace NPDownloader.App
             }
             if (action.Release is not { } target) return;
 
+            await RunInstallAsync(target, (progress, token) =>
+                installer.InstallAsync(target, action.Action == PrimaryAction.InstallBuiltIn, progress, token));
+        }
+
+        private async Task RunInstallAsync(ConsoleSetupRelease target,
+            Func<IProgress<ConsoleInstallProgress>, CancellationToken, Task<ConsoleInstallResult>> install)
+        {
             // An offline install may start while cloud/ZIP inventory is still loading.
             CancelListingRead();
             var cts = new CancellationTokenSource();
@@ -252,7 +259,9 @@ namespace NPDownloader.App
             var progress = new Progress<ConsoleInstallProgress>(step =>
             {
                 if (_disposed || _downloadCts != cts) return;
-                _nativeInFlight |= step.Stage is "INSTALL" or "CHECK";
+                bool nativeStage = step.Stage is "INSTALL" or "CHECK";
+                if (!nativeStage && (cts.IsCancellationRequested || _nativeInFlight)) return;
+                _nativeInFlight |= nativeStage;
                 string message = step.Stage switch
                 {
                     "DOWNLOAD" => $"正在下载 {target.Version} · {step.Percent ?? 0}%",
@@ -265,7 +274,7 @@ namespace NPDownloader.App
             });
             try
             {
-                var result = await installer.InstallAsync(target, action.Action == PrimaryAction.InstallBuiltIn, progress, cts.Token);
+                var result = await install(progress, cts.Token);
                 if (!_disposed) SetFeedback(result.Message, isError: !result.Succeeded);
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested)

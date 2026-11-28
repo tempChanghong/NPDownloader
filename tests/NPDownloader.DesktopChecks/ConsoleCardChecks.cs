@@ -11,6 +11,7 @@ internal static partial class Program
     {
         CheckIndependentConsoleListings();
         CheckConsoleZipRetry(output);
+        CheckConsoleInstallerRetryProgress();
         var card = new ConsoleDownloadCard();
         typeof(ConsoleDownloadCard).GetMethod("ApplyProductEmphasis", Private).Invoke(card, new object[] { true });
         var package = New(typeof(ConsoleReleaseInfo), "0.99.0", "NPEduConsole.zip", 52_000_000L, Digest);
