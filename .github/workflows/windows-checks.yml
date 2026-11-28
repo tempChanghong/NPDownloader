@@ -1,0 +1,66 @@
+name: Downloader Windows checks
+
+on:
+  push:
+    branches: ['ci/actions-pilot/**']
+  pull_request:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-checks:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build solution
+        run: dotnet build NPDownloader.slnx -c Release --nologo
+      - name: Core checks
+        run: |
+          & ./tests/NPDownloader.Core.Tests/bin/Release/net48/NPDownloader.Core.Tests.exe
+          exit $LASTEXITCODE
+      - name: Desktop checks
+        run: |
+          & ./tests/NPDownloader.DesktopChecks/bin/Release/net48/NPDownloader.DesktopChecks.exe (Join-Path $env:RUNNER_TEMP 'npdownloader-desktop')
+          exit $LASTEXITCODE
+      - name: Interrupted download and retry over loopback HTTPS
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'npdownloader-console-release'
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          $payload = [byte[]]::new(524288)
+          [Random]::new(367).NextBytes($payload)
+          $payloadPath = Join-Path $fixture 'fixture-data.bin'
+          [IO.File]::WriteAllBytes($payloadPath, $payload)
+
+          $fileName = 'NPEduConsole-1.2.3-win-x64.zip'
+          $package = Join-Path $fixture $fileName
+          Compress-Archive -LiteralPath $payloadPath -DestinationPath $package
+          [ordered]@{
+              schemaVersion = 1
+              platform = 'win-x64'
+              version = '1.2.3'
+              fileName = $fileName
+              sizeBytes = (Get-Item -LiteralPath $package).Length
+              sha256 = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $fixture 'console-release.json') -Encoding utf8
+
+          & ./tests/Test-ConsoleDownloadHttps.ps1 -ReleaseDirectory $fixture -OutputDirectory (Join-Path $env:RUNNER_TEMP 'npdownloader-loopback')
