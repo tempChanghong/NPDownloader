@@ -12,7 +12,7 @@ using System.Web.Script.Serialization;
 
 namespace NPDownloader.Core
 {
-    internal sealed class LocalSoftwareCatalog(Uri address, Func<HttpMessageHandler> transport)
+    internal sealed class LocalSoftwareCatalog(Uri address, Func<HttpMessageHandler> transport, CloudRequestPolicy requests)
     {
         private const int MaxBytes = 256 * 1024;
 
@@ -21,7 +21,7 @@ namespace NPDownloader.Core
             using var client = new HttpClient(transport()) { Timeout = Timeout.InfiniteTimeSpan };
             using var request = new HttpRequestMessage(HttpMethod.Get, address);
             request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            using var response = await requests.SendAsync(client, request, token).ConfigureAwait(false);
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone) return null;
             if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaxBytes)
                 throw new UpdateException("CATALOG_UNAVAILABLE");

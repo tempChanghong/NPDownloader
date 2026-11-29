@@ -113,13 +113,23 @@ internal static partial class Program
         asset = originalAsset;
         archive = originalBytes;
         selected = (await service.ReadAsync(token)).Latest;
-        var prepared = await service.DownloadAsync(selected, null, new Feedback(percent =>
+        var duringTransfer = Path.Combine(home, "tools-withdrawn-during-transfer.exe");
+        var prepared = await service.DownloadAsync(selected, duringTransfer, new Feedback(percent =>
         {
             if (percent == 100) catalogStatus = HttpStatusCode.Gone;
         }), token);
-        Check(prepared.Succeeded && requests.Last() == originalAsset && requests.Count == 4 &&
+        Check(!prepared.Succeeded && prepared.Message.Contains("发行信息已变化") && !File.Exists(duringTransfer) &&
+            requests.Last() == originalAsset && requests.Count == 4 &&
             !(await service.InstallAsync(selected, null, new Feedback(), token)).Succeeded && platform.Installs == 0,
-            "withdrawal during a one-click download did not prevent native handoff");
+            "withdrawal during transfer must prevent EXE export and later installer handoff");
+        catalogStatus = HttpStatusCode.OK;
+        var installation = await service.InstallAsync(selected, null, new Feedback(percent =>
+        {
+            if (percent == 100) catalogStatus = HttpStatusCode.Gone;
+        }), token);
+        Check(!installation.Succeeded && installation.Message.Contains("发行信息已变化") && requests.Count == 5 && platform.Installs == 0 &&
+            !Directory.EnumerateDirectories(cache, "fetch-*").Any(),
+            "withdrawal during a direct install must prevent native handoff and clear staging");
         Check(catalogRequestsNoCache, "catalog reads did not request revalidation");
         Console.WriteLine("PASS Tools retry rechecks the cloud catalog before downloading, exporting or installing");
         await VerifyToolsMirrorRetryAsync(home, key, original, replacement);
