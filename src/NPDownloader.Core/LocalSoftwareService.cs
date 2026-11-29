@@ -322,6 +322,18 @@ namespace NPDownloader.Core
         private async Task<string> PrepareAsync(LocalRelease release, IProgress<int> progress, CancellationToken token)
         {
             if (_cache is null) throw new UpdateException("UNTRUSTED_PACKAGE");
+            var current = await RequireCurrentReleaseAsync(release, token).ConfigureAwait(false);
+            return await Task.Run(async () =>
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromMinutes(15));
+                return await _cache.PrepareAsync(current.Source, deadline.Token, progress, replaceInvalidCache: true,
+                    beforePublish: cancellation => RequireCurrentReleaseAsync(current, cancellation)).ConfigureAwait(false);
+            }, token).ConfigureAwait(false);
+        }
+
+        private async Task<LocalRelease> RequireCurrentReleaseAsync(LocalRelease release, CancellationToken token)
+        {
             LocalRelease? current;
             try { current = await ReadLatestAsync(token).ConfigureAwait(false); }
             catch (Exception error) when (IsServiceError(error) &&
@@ -332,12 +344,7 @@ namespace NPDownloader.Core
             }
             if (current is null || !release.MatchesPackage(current))
                 throw new UpdateException("RELEASE_CHANGED");
-            return await Task.Run(async () =>
-            {
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-                deadline.CancelAfter(TimeSpan.FromMinutes(15));
-                return await _cache.PrepareAsync(current.Source, deadline.Token, progress, replaceInvalidCache: true).ConfigureAwait(false);
-            }, token).ConfigureAwait(false);
+            return current;
         }
 
         private VerifiedRelease Verify(string version, string folder)

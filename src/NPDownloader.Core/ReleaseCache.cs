@@ -26,14 +26,15 @@ namespace NPDownloader.Core
         internal string PackageDirectory(ReleaseSource source) => FileSafety.Member(_root, source.Hash);
 
         internal Task<string> PrepareAsync(ReleaseSource source, CancellationToken token, IProgress<int> progress = null,
-            bool replaceInvalidCache = false) => PrepareCoreAsync(source.Version, source.Hash, replaceInvalidCache, token, async staging =>
+            bool replaceInvalidCache = false, Func<CancellationToken, Task> beforePublish = null) =>
+            PrepareCoreAsync(source.Version, source.Hash, replaceInvalidCache, token, async staging =>
         {
             string archive = Path.Combine(staging, "download.zip");
             await DownloadAsync(source, archive, token, progress).ConfigureAwait(false);
             using (var file = File.OpenRead(archive))
                 Extract(file, staging, source.Bytes, token);
             File.Delete(archive);
-        });
+        }, beforePublish: beforePublish);
 
         internal Task<string> PrepareBuiltInAsync(OfflineToolsRelease release, IProgress<int> progress, CancellationToken token) =>
             PrepareCoreAsync(release.Version, release.Hash, true, token, async staging =>
@@ -79,7 +80,8 @@ namespace NPDownloader.Core
         }
 
         private async Task<string> PrepareCoreAsync(string version, string hash, bool replaceInvalidCache,
-            CancellationToken token, Func<string, Task> stage, bool recheckArchive = false)
+            CancellationToken token, Func<string, Task> stage, bool recheckArchive = false,
+            Func<CancellationToken, Task> beforePublish = null)
         {
             string final = FileSafety.Member(_root, hash);
             if (replaceInvalidCache && Directory.Exists(final))
@@ -101,6 +103,7 @@ namespace NPDownloader.Core
                     try { await stage(staging).ConfigureAwait(false); }
                     catch (InvalidDataException) { throw new UpdateException("INVALID_PACKAGE"); }
                     CheckVersion(staging, version);
+                    if (beforePublish is not null) await beforePublish(token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
                     try { Directory.Move(staging, final); }
                     catch (IOException) when (Directory.Exists(final)) { }
