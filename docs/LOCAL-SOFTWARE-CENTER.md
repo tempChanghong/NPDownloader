@@ -6,6 +6,8 @@ NPDownloader 在教室 Windows 大屏默认打开「NP 软件」。NPEduTools �
 
 标准构建从 R2 自定义域名直接读取两个公开目录。学校设备无需登录，也无需配置 S3 凭据或经学校 KV 转发。目录尚未上传或已撤下时，软件中心只显示现有的本机与内置来源。连接失败时仍提示网络问题。
 
+运行中的同一清单检查会合并。发布站返回 HTTP 429 后，同一 HTTPS 源的后续请求暂缓，收到有效 `Retry-After` 时按它执行。客户端提示稍后再试，由用户发起下一次操作。本地安装、下载自内置资源和本机回执不依赖此状态。Cloudflare 侧规则见 [R2 下载防护](R2-DOWNLOAD-PROTECTION.md)。
+
 | 软件 | 默认地址 |
 | --- | --- |
 | NPEduTools | [npedutools/software.json](https://storage.newfires.top/npedutools/software.json) |

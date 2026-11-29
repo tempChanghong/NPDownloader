@@ -14,10 +14,13 @@ namespace NPDownloader.Core
         private readonly string _root;
         private readonly PackageVerifier _verifier;
         private readonly Func<HttpMessageHandler> _transport;
-        internal ReleaseCache(string root, PackageVerifier verifier, Func<HttpMessageHandler> transport = null)
+        private readonly CloudRequestPolicy _requests;
+        internal ReleaseCache(string root, PackageVerifier verifier, Func<HttpMessageHandler> transport = null,
+            CloudRequestPolicy requests = null)
         {
             _root = root; _verifier = verifier;
             _transport = transport ?? (() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false });
+            _requests = requests ?? new CloudRequestPolicy();
         }
 
         internal string PackageDirectory(ReleaseSource source) => FileSafety.Member(_root, source.Hash);
@@ -123,7 +126,7 @@ namespace NPDownloader.Core
                 {
                     using var request = new HttpRequestMessage(HttpMethod.Get, url);
                     request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
-                    using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                    using (var response = await _requests.SendAsync(client, request, token).ConfigureAwait(false))
                     {
                         if ((int)response.StatusCode is >= 300 and < 400 && response.StatusCode != HttpStatusCode.NotModified)
                         {

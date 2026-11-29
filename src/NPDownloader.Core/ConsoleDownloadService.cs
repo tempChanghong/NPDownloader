@@ -41,17 +41,27 @@ namespace NPDownloader.Core
         private readonly string _configurationProblem;
         private readonly Func<HttpMessageHandler> _transport;
         private readonly SemaphoreSlim _download = new(1, 1);
+        private readonly CloudRequestPolicy _requests;
+        private readonly CloudCheck<ConsoleReleaseInfo> _checks = new();
 
         public ConsoleDownloadService(string? manifestUri, string? publisherKey = null)
+            : this(manifestUri, publisherKey, new CloudRequestPolicy()) { }
+
+        internal ConsoleDownloadService(string? manifestUri, string? publisherKey, CloudRequestPolicy requests)
             : this(manifestUri, () => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false },
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bundled"), publisherKey) { }
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bundled"), publisherKey, requests) { }
 
         internal ConsoleDownloadService(string? manifestUri, Func<HttpMessageHandler> transport, string? bundleRoot = null,
             string? publisherKey = null)
+            : this(manifestUri, transport, bundleRoot, publisherKey, new CloudRequestPolicy()) { }
+
+        internal ConsoleDownloadService(string? manifestUri, Func<HttpMessageHandler> transport, string? bundleRoot,
+            string? publisherKey, CloudRequestPolicy requests)
         {
             _bundleRoot = bundleRoot;
             BuiltInRelease = ReadBuiltIn(bundleRoot);
             _transport = transport;
+            _requests = requests;
             _configurationProblem = "尚未配置 NPEduConsole 的可信发布地址。";
             if (!string.IsNullOrEmpty(manifestUri))
             {
@@ -63,7 +73,7 @@ namespace NPDownloader.Core
                     _configurationProblem = "NPEduConsole 发布地址无效，请核对 HTTPS 发行清单配置。";
             }
             if (!string.IsNullOrWhiteSpace(publisherKey))
-                Installer = new ConsoleInstallService(_manifest, bundleRoot, publisherKey, transport);
+                Installer = new ConsoleInstallService(_manifest, bundleRoot, publisherKey, transport, _requests);
         }
 
         public ConsoleReleaseInfo? BuiltInRelease { get; }
@@ -108,8 +118,7 @@ namespace NPDownloader.Core
         public async Task<ConsoleDownloadListing> ReadAsync(CancellationToken token)
         {
             if (_manifest is null) return new(null, _configurationProblem);
-            using var client = Client();
-            try { return new(await ReadManifestAsync(client, token).ConfigureAwait(false), null); }
+            try { return new(await _checks.ReadAsync(ReadListingAsync, token).ConfigureAwait(false), null); }
             catch (UpdateException error) when (error.Code == "RELEASE_UNAVAILABLE")
             {
                 token.ThrowIfCancellationRequested();
@@ -197,6 +206,12 @@ namespace NPDownloader.Core
 
         private HttpClient Client() => new(_transport()) { Timeout = Timeout.InfiniteTimeSpan };
 
+        private async Task<ConsoleReleaseInfo> ReadListingAsync(CancellationToken token)
+        {
+            using var client = Client();
+            return await ReadManifestAsync(client, token).ConfigureAwait(false);
+        }
+
         private async Task<ConsoleReleaseInfo> ReadManifestAsync(HttpClient client, CancellationToken token)
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -216,11 +231,11 @@ namespace NPDownloader.Core
             return ParseManifest(bytes.ToArray());
         }
 
-        private static async Task<HttpResponseMessage> GetAsync(HttpClient client, Uri address, CancellationToken token)
+        private async Task<HttpResponseMessage> GetAsync(HttpClient client, Uri address, CancellationToken token)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, address);
             request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
-            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            var response = await _requests.SendAsync(client, request, token).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.OK && address.Equals(response.RequestMessage?.RequestUri ?? address))
                 return response;
             var status = (int)response.StatusCode;
@@ -253,6 +268,7 @@ namespace NPDownloader.Core
 
         private static string Message(Exception error) => error switch
         {
+            UpdateException { Code: CloudRequestPolicy.RateLimited } => CloudRequestPolicy.RateLimitedMessage,
             UpdateException { Code: "RELEASE_UNAVAILABLE" } => "发布站当前未提供这份 ZIP。请刷新发行信息。",
             UpdateException { Code: "RELEASE_CHANGED" } => "发行信息已变化。请刷新，核对新版本后再下载。",
             UpdateException { Code: "INVALID_MANIFEST" } => "发行清单无法核实。请检查发布地址后刷新。",

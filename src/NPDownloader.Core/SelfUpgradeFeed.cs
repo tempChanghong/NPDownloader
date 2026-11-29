@@ -23,9 +23,13 @@ namespace NPDownloader.Core
         private readonly string _stateDirectory;
         private readonly Func<HttpMessageHandler> _transport;
         private readonly Func<DateTimeOffset> _clock;
+        private readonly CloudRequestPolicy _requests;
+        private readonly CloudCheck<Release?> _checks = new();
+        private readonly object _ledgerGate = new();
 
         internal SelfUpgradeFeed(Uri manifest, string publisher, string stateDirectory,
-            Func<HttpMessageHandler>? transport = null, Func<DateTimeOffset>? clock = null)
+            Func<HttpMessageHandler>? transport = null, Func<DateTimeOffset>? clock = null,
+            CloudRequestPolicy? requests = null)
         {
             if (!ReleaseSource.AllowedUrl(manifest) || manifest.Query.Length != 0 ||
                 !manifest.AbsolutePath.EndsWith("/stable/latest.json", StringComparison.Ordinal))
@@ -38,9 +42,12 @@ namespace NPDownloader.Core
                 AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false
             });
             _clock = clock ?? (() => DateTimeOffset.UtcNow);
+            _requests = requests ?? new CloudRequestPolicy();
         }
 
-        internal async Task<Release?> ReadAsync(CancellationToken token)
+        internal Task<Release?> ReadAsync(CancellationToken token) => _checks.ReadAsync(ReadFreshAsync, token);
+
+        private async Task<Release?> ReadFreshAsync(CancellationToken token)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(12));
@@ -50,13 +57,17 @@ namespace NPDownloader.Core
             if (response.StatusCode != HttpStatusCode.OK) throw new UpdateException("SELF_CLOUD_UNAVAILABLE");
             byte[] body = await ReadManifestAsync(response, timeout.Token).ConfigureAwait(false);
             var manifest = Verify(body, _publisher, _clock());
-            Remember(manifest);
+            lock (_ledgerGate)
+            {
+                timeout.Token.ThrowIfCancellationRequested();
+                Remember(manifest);
+            }
             return manifest.Release;
         }
 
         internal async Task<Release> RequireCurrentAsync(Release expected, CancellationToken token)
         {
-            Release? current = await ReadAsync(token).ConfigureAwait(false);
+            Release? current = await ReadFreshAsync(token).ConfigureAwait(false);
             if (current == null || !current.SameAsset(expected)) throw new UpdateException("SELF_CLOUD_CHANGED");
             return current;
         }
@@ -99,11 +110,11 @@ namespace NPDownloader.Core
 
         private HttpClient CreateClient() => new HttpClient(_transport()) { Timeout = Timeout.InfiniteTimeSpan };
 
-        private static async Task<HttpResponseMessage> GetAsync(HttpClient client, Uri address, CancellationToken token)
+        private async Task<HttpResponseMessage> GetAsync(HttpClient client, Uri address, CancellationToken token)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, address);
             request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
-            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            var response = await _requests.SendAsync(client, request, token).ConfigureAwait(false);
             if (response.RequestMessage?.RequestUri != address)
             {
                 response.Dispose();

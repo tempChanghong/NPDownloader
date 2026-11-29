@@ -20,16 +20,20 @@ namespace NPDownloader.Core
         private readonly string? _bundle;
         private readonly string? _key;
         private readonly Func<HttpMessageHandler> _transport;
+        private readonly CloudRequestPolicy _requests;
+        private readonly CloudCheck<ConsoleSetupRelease> _checks = new();
         private readonly string _stateRoot;
         private readonly string _installation;
         private readonly bool _mayInstall;
 
-        internal ConsoleInstallService(Uri? zipManifest, string? bundle, string? key, Func<HttpMessageHandler> transport)
+        internal ConsoleInstallService(Uri? zipManifest, string? bundle, string? key, Func<HttpMessageHandler> transport,
+            CloudRequestPolicy? requests = null)
         {
             _catalog = zipManifest is null ? null : new Uri(zipManifest, ManifestName);
             _bundle = bundle;
             _key = key;
             _transport = transport;
+            _requests = requests ?? new CloudRequestPolicy();
             string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             _installation = Path.Combine(localData, "Programs", "NPEduConsole");
             _stateRoot = Path.Combine(localData, "NPDownloader", "SoftwareCenter", "Console");
@@ -64,8 +68,7 @@ namespace NPDownloader.Core
             if (_catalog is null || string.IsNullOrEmpty(_key)) return new(null, null);
             try
             {
-                using var client = Client();
-                return new(await GetRelease(client, token).ConfigureAwait(false), null);
+                return new(await _checks.ReadAsync(ReadListingAsync, token).ConfigureAwait(false), null);
             }
             catch (UpdateException error) when (error.Code == "CONSOLE_CATALOG_ABSENT") { return new(null, null); }
             catch (Exception error) when (Handled(error))
@@ -77,6 +80,12 @@ namespace NPDownloader.Core
 
         private HttpClient Client() => new(_transport()) { Timeout = Timeout.InfiniteTimeSpan };
 
+        private async Task<ConsoleSetupRelease> ReadListingAsync(CancellationToken token)
+        {
+            using var client = Client();
+            return await GetRelease(client, token).ConfigureAwait(false);
+        }
+
         private async Task<ConsoleSetupRelease> GetRelease(HttpClient client, CancellationToken token)
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -86,7 +95,7 @@ namespace NPDownloader.Core
             return ConsoleSetupRelease.Verify(bytes, signature, _key);
         }
 
-        private static async Task<byte[]> GetSmall(HttpClient client, Uri uri, int limit, CancellationToken token, bool catalog)
+        private async Task<byte[]> GetSmall(HttpClient client, Uri uri, int limit, CancellationToken token, bool catalog)
         {
             using var response = await Get(client, uri, token, catalog).ConfigureAwait(false);
             if (response.Content.Headers.ContentLength > limit) throw new UpdateException("CONSOLE_MANIFEST_INVALID");
@@ -103,11 +112,11 @@ namespace NPDownloader.Core
             return bytes.ToArray();
         }
 
-        private static async Task<HttpResponseMessage> Get(HttpClient client, Uri uri, CancellationToken token, bool catalog = false)
+        private async Task<HttpResponseMessage> Get(HttpClient client, Uri uri, CancellationToken token, bool catalog = false)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.CacheControl = new() { NoCache = true, NoStore = true };
-            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            var response = await _requests.SendAsync(client, request, token).ConfigureAwait(false);
             if ((int)response.StatusCode == 200 && uri.Equals(response.RequestMessage?.RequestUri ?? uri)) return response;
             int status = (int)response.StatusCode;
             response.Dispose();
@@ -238,6 +247,7 @@ namespace NPDownloader.Core
 
         private static string Message(Exception error) => error is UpdateException issue ? issue.Code switch
         {
+            CloudRequestPolicy.RateLimited => CloudRequestPolicy.RateLimitedMessage,
             "CONSOLE_SIGNATURE_INVALID" or "CONSOLE_SIGNER_MISSING" => "NPEduConsole 安装清单验签失败。请联系发行方核对。",
             "CONSOLE_MANIFEST_INVALID" => "NPEduConsole 安装清单格式错误。",
             "CONSOLE_PACKAGE_INVALID" or "INVALID_PACKAGE" => "NPEduConsole 安装包校验失败，未启动安装。",

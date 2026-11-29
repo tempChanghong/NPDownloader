@@ -28,6 +28,7 @@ namespace NPDownloader.App
         private const string VerifiedIdPrefix = "已验证编号 ";
         private const string ServiceAddressPrefix = "学校服务地址 ";
         private readonly CancellationTokenSource _lifetime = new();
+        private readonly CloudRequestPolicy _cloudRequests = new();
         private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
         private HostUpdate? _current;
         private string? _error;
@@ -80,7 +81,7 @@ namespace NPDownloader.App
 #endif
             {
                 Loaded += (_, _) => SoftwareCenter.Initialize(CreateLocalSoftwareService(),
-                    new ConsoleDownloadService(ReleaseAddresses.ConsoleManifest(Setting("ConsoleReleaseManifestUri")), ReadPublisherKey()));
+                    new ConsoleDownloadService(ReleaseAddresses.ConsoleManifest(Setting("ConsoleReleaseManifestUri")), ReadPublisherKey(), _cloudRequests));
             }
             Closing += (_, args) =>
             {
@@ -138,11 +139,12 @@ namespace NPDownloader.App
         internal void FocusSoftwareRefresh() => SoftwareHeaderRefreshButton.Focus();
         internal void FocusSoftwareRole() => SoftwareRoleButton.Focus();
 
-        private static LocalSoftwareService CreateLocalSoftwareService()
+        private LocalSoftwareService CreateLocalSoftwareService()
         {
             string cacheRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "NPDownloader", "SoftwareCenter", "cache");
-            return new LocalSoftwareService(ReleaseAddresses.ToolsCatalog(Setting("LocalSoftwareCatalogUri")), ReadPublisherKey(), cacheRoot);
+            return new LocalSoftwareService(ReleaseAddresses.ToolsCatalog(Setting("LocalSoftwareCatalogUri")), ReadPublisherKey(), cacheRoot,
+                _cloudRequests);
         }
 
         private static string? ReadPublisherKey()
