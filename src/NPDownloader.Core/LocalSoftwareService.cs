@@ -85,21 +85,27 @@ namespace NPDownloader.Core
         private readonly ILocalSoftwarePlatform _platform;
         private readonly string? _configurationProblem;
         private readonly SemaphoreSlim _operation = new(1, 1);
+        private readonly CloudCheck<LocalRelease?> _catalogChecks = new();
 
         public LocalSoftwareService(string? catalogUri, string? publicKey, string cacheRoot)
+            : this(catalogUri, publicKey, cacheRoot, new CloudRequestPolicy()) { }
+
+        internal LocalSoftwareService(string? catalogUri, string? publicKey, string cacheRoot, CloudRequestPolicy requests)
             : this(catalogUri, publicKey, cacheRoot, new WindowsLocalSoftware(), CreateTransport,
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bundled")) { }
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bundled"), requests) { }
 
         internal LocalSoftwareService(string? catalogUri, string? publicKey, string cacheRoot,
-            ILocalSoftwarePlatform platform, Func<HttpMessageHandler> transport, string? bundleRoot = null)
+            ILocalSoftwarePlatform platform, Func<HttpMessageHandler> transport, string? bundleRoot = null,
+            CloudRequestPolicy? requests = null)
         {
             _platform = platform;
+            requests ??= new CloudRequestPolicy();
             if (string.IsNullOrWhiteSpace(publicKey))
             { _configurationProblem = "此版本未配置可信发布者，暂不能下载安装包。"; return; }
             try
             {
                 _verifier = new PackageVerifier(publicKey);
-                _cache = new ReleaseCache(FileSafety.DirectoryPath(cacheRoot), _verifier, transport);
+                _cache = new ReleaseCache(FileSafety.DirectoryPath(cacheRoot), _verifier, transport, requests);
                 _builtIn = OfflineToolsRelease.Read(bundleRoot);
             }
             catch (Exception error) when (WindowsLocalSoftware.IsMachineError(error))
@@ -109,7 +115,7 @@ namespace NPDownloader.Core
             if (!Uri.TryCreate(catalogUri, UriKind.Absolute, out var address) || !ReleaseSource.AllowedUrl(address) ||
                 !string.IsNullOrEmpty(address.Query))
             { _configurationProblem = "软件目录地址无效。请核对安装包的 HTTPS 目录设置。"; return; }
-            _catalog = new LocalSoftwareCatalog(address, transport);
+            _catalog = new LocalSoftwareCatalog(address, transport, requests);
         }
 
         public string? BuiltInVersion => _builtIn?.Version;
@@ -138,7 +144,7 @@ namespace NPDownloader.Core
             localReady?.Report(new(local, null, false, null));
             try
             {
-                var latest = await ReadLatestAsync(token).ConfigureAwait(false);
+                var latest = await _catalogChecks.ReadAsync(ReadLatestAsync, token).ConfigureAwait(false);
                 if (latest is null) return new(local, null, false, null);
                 bool ready = await Task.Run(() => IsCached(latest), token).ConfigureAwait(false);
                 return new(local, latest, ready, null);
@@ -146,7 +152,8 @@ namespace NPDownloader.Core
             catch (Exception error) when (IsServiceError(error))
             {
                 token.ThrowIfCancellationRequested();
-                return new(local, null, false, "未能读取软件目录。请检查网络后刷新。");
+                return new(local, null, false, error is UpdateException { Code: CloudRequestPolicy.RateLimited }
+                    ? CloudRequestPolicy.RateLimitedMessage : "未能读取软件目录。请检查网络后刷新。");
             }
         }
 
@@ -315,21 +322,29 @@ namespace NPDownloader.Core
         private async Task<string> PrepareAsync(LocalRelease release, IProgress<int> progress, CancellationToken token)
         {
             if (_cache is null) throw new UpdateException("UNTRUSTED_PACKAGE");
+            var current = await RequireCurrentReleaseAsync(release, token).ConfigureAwait(false);
+            return await Task.Run(async () =>
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromMinutes(15));
+                return await _cache.PrepareAsync(current.Source, deadline.Token, progress, replaceInvalidCache: true,
+                    beforePublish: cancellation => RequireCurrentReleaseAsync(current, cancellation)).ConfigureAwait(false);
+            }, token).ConfigureAwait(false);
+        }
+
+        private async Task<LocalRelease> RequireCurrentReleaseAsync(LocalRelease release, CancellationToken token)
+        {
             LocalRelease? current;
             try { current = await ReadLatestAsync(token).ConfigureAwait(false); }
-            catch (Exception error) when (IsServiceError(error))
+            catch (Exception error) when (IsServiceError(error) &&
+                error is not UpdateException { Code: CloudRequestPolicy.RateLimited })
             {
                 token.ThrowIfCancellationRequested();
                 throw new UpdateException("CATALOG_UNAVAILABLE");
             }
             if (current is null || !release.MatchesPackage(current))
                 throw new UpdateException("RELEASE_CHANGED");
-            return await Task.Run(async () =>
-            {
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-                deadline.CancelAfter(TimeSpan.FromMinutes(15));
-                return await _cache.PrepareAsync(current.Source, deadline.Token, progress, replaceInvalidCache: true).ConfigureAwait(false);
-            }, token).ConfigureAwait(false);
+            return current;
         }
 
         private VerifiedRelease Verify(string version, string folder)
@@ -391,6 +406,7 @@ namespace NPDownloader.Core
             UpdateException { Code: "UNSAFE_LOCATION" or "INVALID_PATH" } => "无法核实本机文件位置，本次操作已停止。",
             UpdateException { Code: "RELEASE_CHANGED" } => "云端发行信息已变化，请刷新并确认当前版本后再试。",
             UpdateException { Code: "CATALOG_UNAVAILABLE" } => "暂时无法核对云端发行信息，请检查网络后重试。",
+            UpdateException { Code: CloudRequestPolicy.RateLimited } => CloudRequestPolicy.RateLimitedMessage,
             UpdateException { Code: "DOWNLOAD_FAILED" } or HttpRequestException or OperationCanceledException or System.Net.WebException =>
                 "下载未完成。请检查网络后重试。",
             _ => "操作未完成。请核对本机权限、文件和安装程序提示。"

@@ -38,7 +38,7 @@ namespace NPDownloader.App
         {
             if (!_offlineDebug && ReadPublisherKey() is { } publisher &&
                 ReleaseAddresses.SelfUpgradeManifest(Setting("SelfUpgradeManifestUri")) is { } address)
-                _selfFeed = new SelfUpgradeFeed(address, publisher, SelfState);
+                _selfFeed = new SelfUpgradeFeed(address, publisher, SelfState, requests: _cloudRequests);
             SelfUpdate.ImportRequested += ImportSelfUpgradeClicked;
             SelfUpdate.ConfirmRequested += ConfirmSelfUpgradeClicked;
             SelfUpdate.CloudRequested += CloudSelfUpgradeClicked;
@@ -379,6 +379,7 @@ namespace NPDownloader.App
 
         private static string CloudSelfError(Exception error) => (error as UpdateException)?.Code switch
         {
+            CloudRequestPolicy.RateLimited => CloudRequestPolicy.RateLimitedMessage + "也可选择本地升级 EXE。",
             "SELF_CLOUD_CHANGED" => "云端发行已撤下或变化。请重新检查，或选择本地升级 EXE。",
             "SELF_CLOUD_SIGNATURE" or "SELF_CLOUD_MANIFEST" or "SELF_CLOUD_REPLAY" or "SELF_CLOUD_EXPIRED" =>
                 "无法信任当前云端清单。可选择本地升级 EXE。",

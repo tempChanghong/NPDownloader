@@ -287,8 +287,12 @@ namespace NPDownloader.App
 
         private void UpdateSharedStatus()
         {
-            bool shared = VisibleCatalogProblem is not null && ConsoleCard.CloudProblem is not null;
-            CloudHeaderStatus = _localCheckFailed ? "本机状态刷新失败" : shared ? "暂无法检查更新" : "";
+            string? toolsProblem = VisibleCatalogProblem;
+            string? consoleProblem = ConsoleCard.CloudProblem;
+            bool shared = toolsProblem is not null && consoleProblem is not null;
+            string sharedProblem = toolsProblem == CloudRequestPolicy.RateLimitedMessage && consoleProblem == toolsProblem
+                ? CloudRequestPolicy.RateLimitedMessage : "暂无法检查更新";
+            CloudHeaderStatus = _localCheckFailed ? "本机状态刷新失败" : shared ? sharedProblem : "";
             CatalogNoticeText.Text = shared ? "" : VisibleCatalogProblem ?? "";
             CatalogNoticeBorder.Visibility = CatalogNoticeText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             ConsoleCard.SuppressCloudProblem(shared);

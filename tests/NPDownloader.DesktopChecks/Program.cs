@@ -149,6 +149,16 @@ internal static partial class Program
                 $"cloud, local fallback and original receipt remain accessible at {size}");
             Shot(root, size, 144, output, "self-upgrade-cloud-offline");
 
+            var rateLimited = (string)typeof(MainWindow).GetMethod("CloudSelfError", BindingFlags.Static | BindingFlags.NonPublic)
+                .Invoke(null, new object[] { new UpdateException(CloudRequestPolicy.RateLimited) });
+            card.Render("1.0.0.1", rateLimited + "\n操作编号 " + operation, null,
+                canImport: true, canConfirm: false, canReview: true, canCancel: false);
+            Layout(root, size);
+            Check(detail.Text.Contains(CloudRequestPolicy.RateLimitedMessage) && detail.Text.Contains(operation) &&
+                (string)primary.Content == "选择本地升级 EXE" && primary.IsEnabled && review.IsEnabled &&
+                WithinViewport(primary, root, size) && WithinViewport(review, root, size),
+                $"rate limiting preserves local fallback and original receipt at {size}");
+
             card.RenderCloud("正在下载…", false, 42, true);
             card.Render("1.0.0.1", null, null,
                 canImport: false, canConfirm: false, canReview: false, canCancel: false);
