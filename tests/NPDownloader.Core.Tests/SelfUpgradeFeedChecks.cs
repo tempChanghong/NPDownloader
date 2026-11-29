@@ -158,7 +158,8 @@ internal static partial class Program
             };
             string publisher = releaseKey.ToXmlString(false);
             var policyTime = now;
-            var requests = new CloudRequestPolicy(() => policyTime);
+            var policyElapsed = TimeSpan.Zero;
+            var requests = new CloudRequestPolicy(() => policyTime, () => policyElapsed);
             var feed = new SelfUpgradeFeed(uri, publisher, root, transport, () => now, requests);
             var serializer = new JavaScriptSerializer();
             var console = new ConsoleDownloadService(new Uri(uri, CloudConsoleZip).AbsoluteUri, transport, null, publisher, requests);
@@ -240,7 +241,7 @@ internal static partial class Program
             var independentConsole = new ConsoleDownloadService(independentOrigin.AbsoluteUri, transport, null, null, requests);
             Check((await independentConsole.ReadAsync(default)).Release is not null && Count() == before + 2,
                 "a mirror on a different origin can still be checked");
-            policyTime = policyTime.AddSeconds(2);
+            policyElapsed += TimeSpan.FromSeconds(2);
             await feed.RequireCurrentAsync(release, default);
             Check(Count() == before + 3, "a new explicit request works after Retry-After");
             Mode("limited-date");
@@ -251,28 +252,32 @@ internal static partial class Program
             await RejectCloud(() => feed.ReadAsync(default), "CLOUD_RATE_LIMITED");
             Mode("available");
             before = Count();
-            policyTime = policyTime.AddMinutes(3);
+            policyTime = policyTime.AddHours(1);
+            await RejectCloud(() => feed.ReadAsync(default), "CLOUD_RATE_LIMITED");
+            Check(Count() == before, "a forward clock correction cannot end an active Retry-After");
+            policyElapsed += TimeSpan.FromMinutes(3);
             await RejectCloud(() => feed.ReadAsync(default), "CLOUD_RATE_LIMITED");
             Check(Count() == before, "a long Retry-After date returns promptly and keeps the remaining cooldown");
-            policyTime = policyTime.AddMinutes(1);
+            policyTime = now.AddHours(-1);
+            policyElapsed += TimeSpan.FromMinutes(1);
             await feed.RequireCurrentAsync(release, default);
             Mode("limited-no-header");
             await RejectCloud(() => feed.ReadAsync(default), "CLOUD_RATE_LIMITED");
-            policyTime = policyTime.AddSeconds(12);
+            policyElapsed += TimeSpan.FromSeconds(12);
             await RejectCloud(() => feed.ReadAsync(default), "CLOUD_RATE_LIMITED");
             Mode("available");
             before = Count();
-            policyTime = policyTime.AddSeconds(19);
+            policyElapsed += TimeSpan.FromSeconds(19);
             await RejectCloud(() => feed.ReadAsync(default), "CLOUD_RATE_LIMITED");
             Check(Count() == before, "missing Retry-After uses bounded increasing delays");
-            policyTime = policyTime.AddSeconds(3);
+            policyElapsed += TimeSpan.FromSeconds(3);
             await feed.RequireCurrentAsync(release, default);
             Mode("limited-asset");
             before = Count(CloudFixtureAsset);
             await RejectCloud(() => feed.DownloadAsync(release, candidate, null, default), "CLOUD_RATE_LIMITED");
             Check(Count(CloudFixtureAsset) == before + 1 && !File.Exists(candidate) && !File.Exists(candidate + ".partial"),
                 "a rate-limited EXE request runs once and leaves no package");
-            policyTime = policyTime.AddSeconds(2);
+            policyElapsed += TimeSpan.FromSeconds(2);
             Mode("altered");
             await RejectCloud(() => feed.DownloadAsync(release, candidate, null, default), "INVALID_PACKAGE");
             Check(!File.Exists(candidate) && !File.Exists(candidate + ".partial"), "wrong bytes leave no candidate");
