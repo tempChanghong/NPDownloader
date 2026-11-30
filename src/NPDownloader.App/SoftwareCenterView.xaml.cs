@@ -364,7 +364,7 @@ namespace NPDownloader.App
         {
             if (_disposed || _service is null || _reading || _operation != ActiveOperation.None || NeedsInspection) return;
             var snapshot = _snapshot;
-            if (snapshot is null || snapshot.Latest is not { } release || snapshot.BlockReason is not null) return;
+            if (snapshot is null || snapshot.Latest is not { } release || !snapshot.CanStartInstall) return;
 
             bool isUpdate;
             string? expectedInstalled;
@@ -601,13 +601,10 @@ namespace NPDownloader.App
         {
             if (_disposed || _readingLocal || _confirmingUninstall || _operation != ActiveOperation.None || NeedsInspection) return;
             var snapshot = _snapshot;
-            if (snapshot is not { InstallationState: "INSTALLED" } ||
-                snapshot.BlockReason is not null && !snapshot.WaitingForToolsExit ||
-                string.IsNullOrWhiteSpace(snapshot.InstalledVersion))
-                return;
+            if (!CanBeginUninstall(snapshot)) return;
 
             _confirmingUninstall = true;
-            _uninstallVersion = snapshot.InstalledVersion;
+            _uninstallVersion = snapshot!.InstalledVersion;
             SetFeedback(null);
             Render();
             switch (snapshot.UninstallProtection)
@@ -618,6 +615,10 @@ namespace NPDownloader.App
                 default: SchoolUninstallPanel.ShowState("当前绑定待核对。请用原配对 Windows 账号打开 NPEduTools，再重新检查。", null, null, "重新核对"); break;
             }
         }
+
+        private static bool CanBeginUninstall(LocalSoftwareSnapshot? snapshot) =>
+            snapshot is { InstallationState: "INSTALLED" } && !string.IsNullOrWhiteSpace(snapshot.InstalledVersion) &&
+            (snapshot.BlockReason is null || (snapshot.WaitingForToolsExit && snapshot.UninstallProtection != "UNMANAGED"));
 
         private void MoreActionsClicked(object sender, RoutedEventArgs e)
         {
@@ -837,7 +838,9 @@ namespace NPDownloader.App
             StatusSummaryText.Visibility = !hasOperationState && StatusSummaryText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             BlockNoticeBorder.Visibility = blocked && normalActions ? Visibility.Visible : Visibility.Collapsed;
-            BlockNoticeText.Text = blocked ? $"当前暂不可安装、更新或卸载：{snapshot.BlockReason}" : "";
+            BlockNoticeText.Text = !blocked ? "" : snapshot.CanStartInstall
+                ? "NPEduTools 正在运行。支持自动停机的安装包可以继续更新。卸载前请完整退出。"
+                : $"当前暂不可安装、更新或卸载：{snapshot.BlockReason}";
 
             if (normalActions && isNotInstalled && latest is not null)
             {
@@ -852,7 +855,7 @@ namespace NPDownloader.App
                 PrimaryActionButton.Content = $"更新到 {latest.Version}";
                 PrimaryActionButton.Style = productAction;
                 PrimaryActionButton.Visibility = Visibility.Visible;
-                PrimaryActionButton.IsEnabled = !busy && !blocked;
+                PrimaryActionButton.IsEnabled = !busy && snapshot.CanStartInstall;
             }
             else
             {
@@ -871,8 +874,8 @@ namespace NPDownloader.App
             DownloadOnlyButton.IsEnabled = !busy;
 
             MoreActionsButton.Visibility = normalActions && isInstalled ? Visibility.Visible : Visibility.Collapsed;
-            MoreActionsButton.IsEnabled = !localBusy && (!blocked ||
-                snapshot.WaitingForToolsExit && snapshot.UninstallProtection != "UNMANAGED");
+            UninstallMenuItem.IsEnabled = normalActions && !localBusy && !NeedsInspection && CanBeginUninstall(snapshot);
+            MoreActionsButton.IsEnabled = !localBusy && (UninstallMenuItem.IsEnabled || CanImportLocalUpdate);
 
             ArrangeActions(ActualWidth);
         }
@@ -927,13 +930,15 @@ namespace NPDownloader.App
             bool pending = outcome == LocalSoftwareOutcome.NeedsInspection;
             OperationResultTitle.Text = outcome switch
             {
+                LocalSoftwareOutcome.Confirmed when feedback.Result?.RestartUnconfirmed == true => "文件已更新，启动待核对",
                 LocalSoftwareOutcome.Confirmed => $"已确认{feedback.Action}",
                 LocalSoftwareOutcome.NeedsInspection => $"{feedback.Action}结果待核对",
                 LocalSoftwareOutcome.DownloadInterrupted => $"下载中断，尚未开始{feedback.Action}",
                 _ when canceled => $"本次{feedback.Action}已取消",
                 _ => $"{feedback.Action}未完成"
             };
-            OperationResultTitle.Foreground = confirmed ? BadgeNeutralFg : pending || canceled || interrupted ? BadgeWarnFg : BadgeErrorFg;
+            OperationResultTitle.Foreground = pending || canceled || interrupted || feedback.Result?.RestartUnconfirmed == true
+                ? BadgeWarnFg : confirmed ? BadgeNeutralFg : BadgeErrorFg;
             OperationResultText.Text = DescribeOperationResult(feedback, confirmed, interrupted);
             OperationResultText.Visibility = OperationResultText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             OperationResultTitle.ToolTip = confirmed ? feedback.Result?.Message : null;
@@ -959,7 +964,8 @@ namespace NPDownloader.App
             var result = feedback.Result;
             if (!confirmed || result is null) return result?.Message ?? "";
 
-            string observation = result.ObservedVersion is { } version ? $"版本 {version}" : "";
+            string observation = result.RestartUnconfirmed ? result.Message :
+                result.ObservedVersion is { } version ? $"版本 {version}" : "";
             if (_snapshot is not { } snapshot || snapshot.InstallationState == result.ObservedInstallationState &&
                 snapshot.InstalledVersion == result.ObservedVersion) return observation;
 
@@ -1029,7 +1035,7 @@ namespace NPDownloader.App
             try { await ReadStateAsync(); }
             finally { _recheckingCatalog = false; }
             if (_disposed || _operationFeedback != feedback) return;
-            bool originalAvailable = _snapshot is { BlockReason: null } snapshot &&
+            bool originalAvailable = _snapshot is { CanStartInstall: true } snapshot &&
                 (feedback.OriginalVersion is null
                     ? snapshot.InstallationState == "NOT_INSTALLED"
                     : snapshot.InstallationState == "INSTALLED" && snapshot.InstalledVersion == feedback.OriginalVersion);

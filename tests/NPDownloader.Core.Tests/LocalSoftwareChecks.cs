@@ -268,11 +268,15 @@ internal static partial class Program
         }
         internal int Installs, Opens, Uninstalls, InstallRequests, InstallExit;
         internal bool Blocked, Unknown, CancelUninstall, SkipWrite, LocksVerified, DeclineWindows;
+        internal bool ToolsRunning, SupportsRunningUpgrade, LastLocalUpgrade, HideRegistrationAfterInstall;
         public LocalInstallation Inspect() => Unknown ? new("UNKNOWN") :
-            _version == null ? new("NOT_INSTALLED") : new("INSTALLED", new InnoInstallation(root, _version), Blocked ? "occupied" : null);
+            _version == null ? new("NOT_INSTALLED") : new("INSTALLED", new InnoInstallation(root, _version),
+                Blocked ? "occupied" : ToolsRunning ? WindowsLocalSoftware.RunningHint : null, "UNMANAGED", SupportsRunningUpgrade);
 
-        public int Install(string installer, InnoInstallation original, Action starting, Action started)
+        public int Install(VerifiedRelease verified, InnoInstallation original, Action starting, Action started)
         {
+            string installer = verified.InstallerPath;
+            LastLocalUpgrade = WindowsLocalSoftware.CheckInstallHandoff(Inspect(), original, verified);
             InstallRequests++;
             starting();
             if (DeclineWindows) throw new System.ComponentModel.Win32Exception(1223);
@@ -284,12 +288,13 @@ internal static partial class Program
             string directory = Path.GetDirectoryName(installer);
             Reject(() => Directory.Move(directory, directory + "-renamed"), "installer directory movable during handoff");
             LocksVerified = true;
-            if (InstallExit != 0) return InstallExit;
-            if (SkipWrite) return 0;
-            var release = File.ReadAllText(installer).EndsWith(Old, StringComparison.Ordinal) ? old : next;
+            if (SkipWrite || InstallExit != 0 && InstallExit != WindowsLocalSoftware.RestartUnconfirmedExitCode)
+                return InstallExit;
+            var release = verified.Version == Old ? old : next;
             release.Install(root);
             _version = release.Version;
-            return 0;
+            if (HideRegistrationAfterInstall) Unknown = true;
+            return InstallExit;
         }
 
         public int Uninstall(InnoInstallation installation, Action starting, Action started, Guid? uninstallAttempt = null)

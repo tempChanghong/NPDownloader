@@ -28,12 +28,14 @@ namespace NPDownloader.Core
             Original = original;
             TargetVersion = release.Version;
             ReleaseIdentity = release.Identity;
+            SupportsRunningUpgrade = release.SupportsRunningUpgrade;
             FileName = fileName;
         }
 
         public string InstalledVersion => Original.Version;
         public string TargetVersion { get; }
         public string FileName { get; }
+        public bool SupportsRunningUpgrade { get; }
         internal InnoInstallation Original { get; }
         internal string ReleaseIdentity { get; }
         internal string? TakeStage(LocalSoftwareService owner) =>
@@ -108,10 +110,6 @@ namespace NPDownloader.Core
             if (folder is null) throw new UpdateException("INVALID_PACKAGE");
             try
             {
-                var live = _platform.Inspect();
-                if (!WindowsLocalSoftware.SameInstallation(live, preview.Original))
-                    throw new UpdateException("INSTALLATION_CHANGED");
-                if (live.BlockReason is not null) throw new UpdateException("IN_USE");
                 return await InstallPreparedAsync(preview.TargetVersion, preview.Original, folder, token, stage,
                     preview.ReleaseIdentity).ConfigureAwait(false);
             }

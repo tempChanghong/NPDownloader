@@ -289,6 +289,26 @@ internal static partial class Program
                 Check(platform.Installs == 2 && attempts == 1 && transportCalls == requestsBeforeLocalUpdate,
                     "the offline confirmation uses the only new native handoff and starts no HTTP request");
                 RefreshAndReturn("已确认更新");
+                platform.ToolsRunning = platform.SupportsRunningUpgrade = true;
+                Click(refresh);
+                WaitFor(() => (localSnapshot.GetValue(view) as LocalSoftwareSnapshot)?.WaitingForToolsExit == true,
+                    "the offline card recognizes a running, upgrade-capable install");
+                Check(localItem.IsEnabled && Part<Button>(view, "MoreActionsButton").IsEnabled && !uninstallItem.IsEnabled,
+                    "additional actions expose local upgrade without enabling uninstall while Tools is running");
+                uninstallItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Check(localItem.IsEnabled && platform.Uninstalls == 1,
+                    "a synthetic click on disabled uninstall does not prevent the running upgrade");
+
+                var restartNotice = new LocalSoftwareResult("原会话启动尚未确认，请打开 NPEduTools 核对。",
+                    LocalSoftwareOutcome.Confirmed, attempt: new(latest, null, Digest, restartUnconfirmed: true),
+                    observed: platform.Inspect());
+                var feedbackType = typeof(SoftwareCenterView).GetNestedType("OperationFeedback", Private);
+                CallWith(view, "ShowResult", New(feedbackType, "更新", restartNotice, null, null, null, null, false));
+                Call(view, "Render");
+                Check(title.Text == "文件已更新，启动待核对" && details.Text.Contains("请打开 NPEduTools") &&
+                    Visible(open) && !Visible(next) && !Visible(update),
+                    "the verified update warns about restart and offers Open without another install");
+                RefreshAndReturn("文件已更新，启动待核对");
             }
             finally
             {
@@ -401,10 +421,12 @@ internal static partial class Program
         internal int Installs, Uninstalls;
         internal bool KeepRegistration;
         internal string UninstallProtection = "UNMANAGED";
-        internal bool Blocked;
+        internal bool Blocked, ToolsRunning, SupportsRunningUpgrade;
         public LocalInstallation Inspect() => Version is null ? new("NOT_INSTALLED") :
-            new("INSTALLED", new InnoInstallation(directory, Version), Blocked ? "fixture already in use" : null, UninstallProtection);
-        public int Install(string installer, InnoInstallation original, Action starting, Action started)
+            new("INSTALLED", new InnoInstallation(directory, Version),
+                Blocked ? "fixture already in use" : ToolsRunning ? WindowsLocalSoftware.RunningHint : null,
+                UninstallProtection, SupportsRunningUpgrade);
+        public int Install(VerifiedRelease release, InnoInstallation original, Action starting, Action started)
         {
             starting();
             started();

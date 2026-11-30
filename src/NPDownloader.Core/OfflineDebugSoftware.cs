@@ -18,7 +18,7 @@ namespace NPDownloader.Core
         {
             public LocalInstallation Inspect() => new("NOT_INSTALLED");
 
-            public int Install(string installer, InnoInstallation original, Action starting, Action started) =>
+            public int Install(VerifiedRelease release, InnoInstallation original, Action starting, Action started) =>
                 throw new InvalidOperationException("Installation is unavailable in the offline debugger.");
 
             public int Uninstall(InnoInstallation installation, Action starting, Action started, Guid? uninstallAttempt = null) =>

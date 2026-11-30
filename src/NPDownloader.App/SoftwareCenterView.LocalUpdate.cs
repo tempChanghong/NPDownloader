@@ -14,7 +14,7 @@ namespace NPDownloader.App
         private bool CanImportLocalUpdate => !_disposed && !_readingLocal && !NeedsInspection &&
             _operation == ActiveOperation.None && !_confirmingUninstall && _localUpdatePreview is null &&
             _service is { SupportsLocalUpdate: true } &&
-            _snapshot is { InstallationState: "INSTALLED", InstalledVersion: not null, BlockReason: null };
+            _snapshot is { InstallationState: "INSTALLED", InstalledVersion: not null, CanStartInstall: true };
 
         private async void ImportLocalUpdateClicked(object sender, RoutedEventArgs e)
         {
@@ -85,10 +85,14 @@ namespace NPDownloader.App
             if (!show || _localUpdatePreview is not { } preview) return;
             LocalUpdateVersionText.Text = $"{preview.InstalledVersion} → {preview.TargetVersion}";
             LocalUpdateFileText.Text = preview.FileName;
+            bool automaticExit = _snapshot is { WaitingForToolsExit: true, CanStartInstall: true } && preview.SupportsRunningUpgrade;
             ConfirmLocalUpdateButton.IsEnabled = !_readingLocal && !NeedsInspection &&
-                _snapshot is { InstallationState: "INSTALLED", BlockReason: null } &&
+                _snapshot is { InstallationState: "INSTALLED", CanStartInstall: true } &&
+                (_snapshot.BlockReason is null || automaticExit) &&
                 _snapshot.InstalledVersion == preview.InstalledVersion;
-            LocalUpdateHintText.Text = ConfirmLocalUpdateButton.IsEnabled ? "更新包已暂存到本机，拔出 U 盘也可继续。" :
+            LocalUpdateHintText.Text = ConfirmLocalUpdateButton.IsEnabled ? automaticExit
+                ? "更新包已暂存。Windows 确认后，安装程序会核对后台能否安全退出。"
+                : "更新包已暂存到本机，拔出 U 盘也可继续。" :
                 _readingLocal ? "正在核对本机安装状态…" :
                 _snapshot?.BlockReason ?? "本机安装状态已变化，请取消后重新核对。";
         }
