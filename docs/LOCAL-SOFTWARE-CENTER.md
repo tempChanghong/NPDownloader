@@ -35,12 +35,12 @@ Console 目录须以 `console-release.json` 命名。清单与其声明的 Windo
 
 教室一体机用途依次展示 NPEduTools、Banjian 和 NPEduConsole。前两张使用相同尺寸的主卡，小窗口可纵向浏览。学校管理员用途仍以 NPEduConsole 为首，Banjian 显示为简洁的一行。
 
-软件中心默认读取 R2 的 `banjian/preview/banjian-installer.json`。提供有效的签名目录后，卡片开放下载安装和更新。下载器核对 Windows 发布者签名、HKLM 64 位登记、四段文件版本、安装后的程序和程序集 SHA-256。安装到 `%ProgramFiles%\Banjian`，Windows 可能要求管理员提权。班笺在使用中时先关闭对应窗口。中断或无法确认结果时，从卡片核对本机状态。
+软件中心默认读取 R2 的 `banjian/preview/banjian-installer.json`。提供有效的签名目录后，卡片开放下载安装和更新。下载器用内置发行公钥验证清单，再核对 EXE 的大小、SHA-256、产品和四段文件版本。安装后核对 HKLM 64 位登记及程序和程序集的 SHA-256。安装到 `%ProgramFiles%\Banjian`，Windows 附件安全检查和管理员授权照常。班笺在使用中时先关闭对应窗口。中断或无法确认结果时，从卡片核对本机状态。
 
 未安装且公开签名目录还没有可用发行件时，卡片的「获取预览版」打开官方 GitHub 发布页，用户下载后手动安装并刷新。已安装的电脑可以从卡片打开本机班笺。定向镜像和明确禁用的配置只使用原范围。发布流程如下。
 
-1. 在 Banjian 仓库构建带可信 Authenticode 签名和时间戳的 Windows x64 安装包，保留同目录的 `banjian-release.json`。
-2. 用与 NPDownloader 内置公钥匹配的发行证书运行 `./scripts/New-BanjianInstallerManifest.ps1 -ReleaseDirectory $banjianOutput -PublisherCertificate $publisher`，得到 `banjian-installer.json` 和 `banjian-installer.json.sig`。
+1. 从 Banjian 的干净提交构建 Windows x64 安装包，保留同目录的 `banjian-release.json`。常规发行需有效的 Authenticode 签名和时间戳。经确认的无 Authenticode 预览包可以使用 `-UnsignedCandidate` 构建。
+2. 用与 NPDownloader 内置公钥匹配的发行证书运行 `./scripts/New-BanjianInstallerManifest.ps1 -ReleaseDirectory $banjianOutput -PublisherCertificate $publisher`，得到 `banjian-installer.json` 和 `banjian-installer.json.sig`。为已核对的预览候选包生成清单时，显式加 `-AllowUnsignedPreview`。脚本仍会核对安装包身份、大小和散列。
 3. 在 R2 的 `novark-newfires` 桶下使用独立的 `banjian/` 前缀，上传同一渠道目录内的版本化安装包和签名清单。通过 `storage.newfires.top` 完整回读并比对长度和 SHA-256。
 4. 默认预览目录按兼容版本随客户端刷新生效。针对独立镜像，可在 `Publish-Downloader.ps1` 或 `New-DownloaderSetup.ps1` 传入固定 HTTPS `-BanjianInstallerManifestUri`，显式空值写成 `disabled`。保留上一版归档，按发行版 Downloader 验收。
 

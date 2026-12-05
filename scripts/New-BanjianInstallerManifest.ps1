@@ -2,18 +2,19 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ReleaseDirectory,
-    [Parameter(Mandatory)][System.Security.Cryptography.X509Certificates.X509Certificate2]$PublisherCertificate
+    [Parameter(Mandatory)][System.Security.Cryptography.X509Certificates.X509Certificate2]$PublisherCertificate,
+    [switch]$AllowUnsignedPreview
 )
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $ReleaseDirectory).ProviderPath
 $release = Get-Content -LiteralPath (Join-Path $root 'banjian-release.json') -Raw | ConvertFrom-Json
 if ($release.schemaVersion -ne 1 -or $release.product -cne 'Banjian' -or $release.platform -cne 'win-x64' -or
-    $release.signing -cne 'authenticode' -or $release.sourceDirty -ne $false -or
+    $release.sourceDirty -ne $false -or
     $release.version -isnot [string] -or $release.version.Length -gt 64 -or
     $release.version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?\z' -or
     $release.appExeSha256 -cnotmatch '\A[a-fA-F0-9]{64}\z' -or $release.appDllSha256 -cnotmatch '\A[a-fA-F0-9]{64}\z') {
-    throw 'Expected the release metadata from a clean, signed Banjian Windows x64 build.'
+    throw 'Expected release metadata from a clean Banjian Windows x64 build.'
 }
 
 $name = "Banjian-$($release.version)-win-x64-setup.exe"
@@ -31,12 +32,17 @@ try {
     if ($digest -ine $artifact[0].sha256) { throw 'Banjian setup SHA-256 does not match the release metadata.' }
     $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($setup.FullName)
     $fileVersion = [version]::new($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
-    if ($info.ProductName.TrimEnd() -cne 'Banjian' -or $info.ProductVersion.TrimEnd() -cne $release.version -or
+    if ($info.ProductName.TrimEnd() -cne 'Banjian' -or $info.CompanyName.TrimEnd() -cne 'Novark Power' -or
+        $info.ProductVersion.TrimEnd() -cne $release.version -or
         $fileVersion.ToString(4) -cne $release.windowsVersion -or $fileVersion.ToString(3) -cne $release.version.Split('-')[0]) {
         throw 'Banjian setup product or Windows file version does not match the release metadata.'
     }
     $authenticode = Get-AuthenticodeSignature -LiteralPath $setup.FullName
-    if ($authenticode.Status -ne 'Valid' -or !$authenticode.TimeStamperCertificate) {
+    $unsignedPreview = $AllowUnsignedPreview -and $release.version.Contains('-') -and
+        $release.signing -ceq 'unsigned-candidate' -and $authenticode.Status -eq 'NotSigned'
+    $windowsSigned = $release.signing -ceq 'authenticode' -and $authenticode.Status -eq 'Valid' -and
+        $authenticode.TimeStamperCertificate
+    if (!$unsignedPreview -and !$windowsSigned) {
         throw 'Banjian setup requires a valid Authenticode signature and trusted timestamp.'
     }
 
