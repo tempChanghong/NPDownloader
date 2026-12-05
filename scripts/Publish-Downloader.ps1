@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$SoftwareCatalogUri,
     [string]$ConsoleReleaseManifestUri,
+    [string]$BanjianInstallerManifestUri,
     [ValidatePattern('\A[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\z')][string]$Version,
     [System.Security.Cryptography.X509Certificates.X509Certificate2[]]$SelfUpgradeSignerCertificates
 )
@@ -22,6 +23,12 @@ if ($ConsoleReleaseManifestUri -and (![uri]::TryCreate($ConsoleReleaseManifestUr
     $consoleManifest.Scheme -ne 'https' -or $consoleManifest.UserInfo -or $consoleManifest.Query -or $consoleManifest.Fragment -or
     $ConsoleReleaseManifestUri.Length -gt 2048 -or [IO.Path]::GetFileName($consoleManifest.AbsolutePath) -cne 'console-release.json')) {
     throw 'ConsoleReleaseManifestUri must point to a fixed HTTPS console-release.json without credentials, query or fragment.'
+}
+$banjianManifest = $null
+if ($BanjianInstallerManifestUri -and (![uri]::TryCreate($BanjianInstallerManifestUri, [UriKind]::Absolute, [ref]$banjianManifest) -or
+    $banjianManifest.Scheme -ne 'https' -or $banjianManifest.UserInfo -or $banjianManifest.Query -or $banjianManifest.Fragment -or
+    $BanjianInstallerManifestUri.Length -gt 2048 -or [IO.Path]::GetFileName($banjianManifest.AbsolutePath) -cne 'banjian-installer.json')) {
+    throw 'BanjianInstallerManifestUri must point to a fixed HTTPS banjian-installer.json without credentials, query or fragment.'
 }
 $publicKey = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($PublisherCertificate)
 if (!$publicKey -or $publicKey.KeySize -lt 3072 -or $publicKey.KeySize -gt 8192 -or
@@ -54,13 +61,16 @@ try {
     $overrides = @{}
     if ($PSBoundParameters.ContainsKey('SoftwareCatalogUri')) { $overrides.LocalSoftwareCatalogUri = $catalog }
     if ($PSBoundParameters.ContainsKey('ConsoleReleaseManifestUri')) { $overrides.ConsoleReleaseManifestUri = $consoleManifest }
+    if ($PSBoundParameters.ContainsKey('BanjianInstallerManifestUri')) { $overrides.BanjianInstallerManifestUri = $banjianManifest }
     if ($overrides.Count) {
         $configPath = Join-Path $output 'NPDownloader.exe.config'
         $config = [xml](Get-Content -LiteralPath $configPath -Raw)
         foreach ($entry in $overrides.GetEnumerator()) {
             $setting = $config.SelectSingleNode("/configuration/appSettings/add[@key='$($entry.Key)']")
             if (!$setting) { throw "Application configuration missing $($entry.Key)." }
-            $value = if ($entry.Value) { $entry.Value.AbsoluteUri } else { 'disabled' }
+            $value = if ($entry.Value) { $entry.Value.AbsoluteUri }
+                elseif ($entry.Key -eq 'BanjianInstallerManifestUri') { '' }
+                else { 'disabled' }
             $setting.SetAttribute('value', $value)
         }
         $config.Save($configPath)

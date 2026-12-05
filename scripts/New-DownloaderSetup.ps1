@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$IsccPath,
     [string]$SoftwareCatalogUri,
     [string]$ConsoleReleaseManifestUri,
+    [string]$BanjianInstallerManifestUri,
     [string]$ToolsBundle,
     [string]$ConsoleManifest,
     [string]$ConsoleInstallerManifest,
@@ -32,7 +33,7 @@ $scratch = [IO.Directory]::CreateTempSubdirectory('npdownloader-setup-').FullNam
 try {
     $payload = Join-Path $scratch 'payload'
     $publish = @{ PublisherCertificate = $PublisherCertificate; OutputDirectory = $payload }
-    foreach ($name in @('SoftwareCatalogUri', 'ConsoleReleaseManifestUri')) {
+    foreach ($name in @('SoftwareCatalogUri', 'ConsoleReleaseManifestUri', 'BanjianInstallerManifestUri')) {
         if ($PSBoundParameters.ContainsKey($name)) { $publish[$name] = $PSBoundParameters[$name] }
     }
     if ($SelfUpgradeSignerCertificates) { $publish.SelfUpgradeSignerCertificates = $SelfUpgradeSignerCertificates }

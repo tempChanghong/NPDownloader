@@ -31,11 +31,18 @@ Console 目录须以 `console-release.json` 命名。清单与其声明的 Windo
 
 把 EXE 上传到 `npdownloader/stable/releases/<四段版本>/<EXE 文件名>`，通过公开域名读回核对 SHA-256，最后发布 [npdownloader/stable/latest.json](https://storage.newfires.top/npdownloader/stable/latest.json)。为 `latest.json` 配置绕过边缘缓存及 `Cache-Control: no-store`。相同版本的 EXE 对象保持字节不变。清单默认有效 14 天，可用 `-ValidDays` 调整为 1 到 31 天。续期、更换版本和撤包都使用比历史值更大的 `-Revision`。撤包时用 `-Withdrawn` 替代 EXE 与代码签名证书参数，先发布撤包清单，再处理旧对象。发布私钥留在发行端，客户端只访问公开 HTTPS。学校离线分发仍可直接使用签名 EXE。
 
-## Banjian 发布准备
+## Banjian 安装与发布准备
 
-教室一体机用途依次展示 NPEduTools、Banjian 和 NPEduConsole。前两张使用相同尺寸的主卡，小窗口可纵向浏览。学校管理员用途仍以 NPEduConsole 为首，Banjian 显示为简洁的一行。Banjian 当前标为「待发布」，正式包就绪后再接入下载。
+教室一体机用途依次展示 NPEduTools、Banjian 和 NPEduConsole。前两张使用相同尺寸的主卡，小窗口可纵向浏览。学校管理员用途仍以 NPEduConsole 为首，Banjian 显示为简洁的一行。
 
-R2 沿用现有 `novark-newfires` 桶，给 Banjian 保留独立的 `banjian/` 对象前缀。正式接入时先签 Windows x64 安装包，再按最终字节生成适配 Downloader 的签名清单。发布版本化安装包及其清单，从 `storage.newfires.top` 完整回读并比对长度和 SHA-256，最后更新 Banjian 的渠道入口并用发布版 Downloader 复验。为回退保留上一版对象及目录记录。预览与正式渠道使用独立入口。
+配置 `BanjianInstallerManifestUri` 后，软件中心可从经过发行方验签的目录安装或升级。下载器核对 HKLM 64 位登记、四段文件版本、安装后的程序和程序集 SHA-256。安装到 `%ProgramFiles%\Banjian`，Windows 可能要求管理员提权。班笺在使用中时先关闭对应窗口。中断或无法确认结果时，从卡片核对本机状态。
+
+渠道默认留空。未安装且暂无可用发行版时，Banjian 卡片显示「待发布」。已完成安装的电脑可以从卡片打开本机班笺。发布流程如下。
+
+1. 在 Banjian 仓库构建带可信 Authenticode 签名和时间戳的 Windows x64 安装包，保留同目录的 `banjian-release.json`。
+2. 用与 NPDownloader 内置公钥匹配的发行证书运行 `./scripts/New-BanjianInstallerManifest.ps1 -ReleaseDirectory $banjianOutput -PublisherCertificate $publisher`，得到 `banjian-installer.json` 和 `banjian-installer.json.sig`。
+3. 在 R2 的 `novark-newfires` 桶下使用独立的 `banjian/` 前缀，上传同一渠道目录内的版本化安装包和签名清单。通过 `storage.newfires.top` 完整回读并比对长度和 SHA-256。
+4. 构建 NPDownloader 时在 `Publish-Downloader.ps1` 或 `New-DownloaderSetup.ps1` 传入 `-BanjianInstallerManifestUri`，指定固定的 HTTPS `banjian-installer.json` 地址。使用预览版或正式版对应的独立地址。保留上一版归档，按发行版 Downloader 验收。
 
 ## 现场操作
 

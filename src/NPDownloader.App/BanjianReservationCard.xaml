@@ -14,76 +14,123 @@
       <SolidColorBrush x:Key="Muted">#52655A</SolidColorBrush>
       <SolidColorBrush x:Key="BanjianDivider">#E4D7C3</SolidColorBrush>
       <SolidColorBrush x:Key="BanjianPlateSurface">#F5EFE4</SolidColorBrush>
-      <SolidColorBrush x:Key="BanjianPlateBorder">#E6C596</SolidColorBrush>
-      <SolidColorBrush x:Key="BanjianInk">#171918</SolidColorBrush>
+      <SolidColorBrush x:Key="BanjianAccent">#805023</SolidColorBrush>
+      <Style x:Key="BanjianStatus" TargetType="TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="0,0,8,3" />
+        <Setter Property="Foreground" Value="{StaticResource BanjianAccent}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+      </Style>
+      <Style x:Key="BanjianAction" TargetType="Button" BasedOn="{StaticResource TouchAction}">
+        <Setter Property="Background" Value="#FAF6F0" />
+        <Setter Property="BorderBrush" Value="#D8BA96" />
+        <Setter Property="Foreground" Value="#442A16" />
+        <Style.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F5E8D8" /></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#EED9BF" /></Trigger>
+        </Style.Triggers>
+      </Style>
+      <Style x:Key="BanjianPrimaryAction" TargetType="Button" BasedOn="{StaticResource BanjianAction}">
+        <Setter Property="Background" Value="#EDBA80" />
+        <Setter Property="BorderBrush" Value="#EDBA80" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Style.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#E6AA65" /></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#D8954A" /></Trigger>
+        </Style.Triggers>
+      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
 
-  <Grid>
-    <Border x:Name="BanjianFeaturedSurface" Visibility="Collapsed"
-            CornerRadius="8" Background="#FAF6F0">
-      <Grid>
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-        <local:ProductFeatureHeader x:Name="BanjianFeatureHeader"
-                ProductName="Banjian" RoleText="教室一体机"
-                Description="在教室大屏上同屏展示作业和学校通知。"
-                SurfaceBrush="#1E1C1A" FacetBrush="#9A672D" LightBrush="#F2B56B"
-                IconSurfaceBrush="#F5EFE4"
-                Icon="pack://application:,,,/NPDownloader;component/Assets/banjian.png" />
-        <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="24,12,24,10">
-          <Ellipse Width="7" Height="7" Fill="#B87332" Margin="0,1,8,0"
-                   VerticalAlignment="Center" IsHitTestVisible="False" />
-          <TextBlock x:Name="BanjianFeaturedStatus" Text="待发布" FontSize="15" FontWeight="SemiBold"
-                     VerticalAlignment="Center" AutomationProperties.AutomationId="BanjianFeaturedStatus" />
-        </StackPanel>
-      </Grid>
-    </Border>
+  <Border x:Name="BanjianSurface" Background="Transparent" BorderBrush="{StaticResource BanjianDivider}"
+          BorderThickness="0,1,0,0">
+    <StackPanel>
+      <local:ProductFeatureHeader x:Name="BanjianFeatureHeader" Visibility="Collapsed"
+              ProductName="{Binding Text, ElementName=BanjianProductName}" RoleText="教室一体机"
+              Description="{Binding Text, ElementName=BanjianProductDescription}"
+              SurfaceBrush="#1E1C1A" FacetBrush="#9A672D" LightBrush="#F2B56B"
+              IconSurfaceBrush="{StaticResource BanjianPlateSurface}"
+              Icon="pack://application:,,,/NPDownloader;component/Assets/banjian.png" />
+      <StackPanel x:Name="BanjianProductBody" Margin="12,10,12,6">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition x:Name="ActionColumn" Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <Grid x:Name="ProductInfo" Grid.Row="0" Grid.Column="0" Margin="0,0,18,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Image x:Name="BanjianProductIcon" Width="32" Height="32" Margin="0,2,12,0"
+                   VerticalAlignment="Top" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                   IsHitTestVisible="False" Focusable="False"
+                   Source="pack://application:,,,/NPDownloader;component/Assets/banjian-small.png"
+                   AutomationProperties.AutomationId="BanjianProductIcon" />
+            <StackPanel Grid.Column="1">
+              <WrapPanel x:Name="BanjianIdentity" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="BanjianProductName" Text="Banjian" FontFamily="Segoe UI" FontSize="19"
+                           FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,3"
+                           AutomationProperties.AutomationId="BanjianProductName" />
+                <Border Style="{StaticResource SoftwareRoleLabel}" Background="{StaticResource BanjianPlateSurface}" Margin="0,0,0,3">
+                  <TextBlock Text="适用于班级一体机" Foreground="{StaticResource BanjianAccent}" FontSize="12" FontWeight="SemiBold" />
+                </Border>
+              </WrapPanel>
+              <TextBlock x:Name="BanjianProductDescription" Margin="0,3,0,0" Foreground="{StaticResource Muted}"
+                         FontSize="13" TextWrapping="Wrap" LineHeight="19"
+                         Text="在教室大屏上同屏展示作业和学校通知。" />
+              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,0">
+                <TextBlock x:Name="BanjianFeaturedStatus" Text="待发布" Style="{StaticResource BanjianStatus}"
+                           Visibility="Collapsed" AutomationProperties.AutomationId="BanjianFeaturedStatus" />
+                <TextBlock x:Name="BanjianProductStatus" Text="待发布" Style="{StaticResource BanjianStatus}"
+                           AutomationProperties.AutomationId="BanjianProductStatus" />
+                <TextBlock x:Name="VersionLineText" VerticalAlignment="Center" Margin="0,0,0,3"
+                           Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="BanjianVersionLine" />
+              </WrapPanel>
+              <TextBlock x:Name="StatusSummaryText" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="21"
+                         Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="BanjianStatusSummary" />
+            </StackPanel>
+          </Grid>
+          <WrapPanel x:Name="ActionPanel" Grid.Row="0" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right"
+                     VerticalAlignment="Center" Visibility="Collapsed">
+            <Button x:Name="OpenButton" Style="{StaticResource BanjianAction}" Content="打开软件"
+                    Margin="8,0,0,6" Visibility="Collapsed" Click="OpenClicked"
+                    AutomationProperties.AutomationId="BanjianOpen" />
+            <Button x:Name="PrimaryButton" Style="{StaticResource BanjianPrimaryAction}" Margin="8,0,0,6"
+                    Visibility="Collapsed" Click="PrimaryClicked" AutomationProperties.AutomationId="BanjianPrimaryAction" />
+          </WrapPanel>
+        </Grid>
 
-    <Border x:Name="BanjianSurface" Background="Transparent" BorderBrush="{StaticResource BanjianDivider}"
-            BorderThickness="0,1,0,0">
-      <Grid Margin="18,2">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-
-        <Border Grid.Column="0" Width="24" Height="24" Margin="0,0,8,0" Padding="2"
-                VerticalAlignment="Top" CornerRadius="5"
-                Background="{StaticResource BanjianPlateSurface}"
-                BorderBrush="{StaticResource BanjianPlateBorder}" BorderThickness="1"
-                SnapsToDevicePixels="True">
-          <Image x:Name="BanjianProductIcon" Stretch="Uniform"
-                 RenderOptions.BitmapScalingMode="HighQuality"
-                 IsHitTestVisible="False" Focusable="False"
-                 Source="pack://application:,,,/NPDownloader;component/Assets/banjian-small.png"
-                 AutomationProperties.AutomationId="BanjianProductIcon" />
+        <Border x:Name="ProgressPanel" Background="#FAF6F0" BorderBrush="{StaticResource BanjianDivider}" BorderThickness="1"
+                CornerRadius="8" Padding="12,10" Margin="0,10,0,0" Visibility="Collapsed"
+                AutomationProperties.AutomationId="BanjianProgressPanel">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+              <TextBlock x:Name="ProgressText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+              <ProgressBar x:Name="DownloadProgress" Height="8" Minimum="0" Maximum="100" Margin="0,7,0,0"
+                           Foreground="{StaticResource BanjianAccent}" Background="{StaticResource BanjianDivider}"
+                           BorderThickness="0" AutomationProperties.AutomationId="BanjianProgress" />
+            </StackPanel>
+            <Button x:Name="CancelButton" Grid.Column="1" Style="{StaticResource BanjianAction}" Content="取消准备"
+                    VerticalAlignment="Center" Click="CancelClicked" AutomationProperties.AutomationId="BanjianCancel" />
+          </Grid>
         </Border>
 
-        <TextBlock x:Name="BanjianProductName" Grid.Column="1" Text="Banjian"
-                   FontSize="15" FontWeight="SemiBold"
-                   Foreground="{StaticResource BanjianInk}"
-                   VerticalAlignment="Top" Margin="0,2,8,0"
-                   AutomationProperties.AutomationId="BanjianProductName" />
-
-        <Border Grid.Column="2" Style="{StaticResource SoftwareRoleLabel}"
-                Background="{StaticResource BanjianPlateSurface}"
-                BorderBrush="{StaticResource BanjianPlateBorder}" BorderThickness="1"
-                VerticalAlignment="Top" Margin="0,1,10,0">
-          <TextBlock x:Name="BanjianProductStatus" Text="待发布"
-                     Foreground="{StaticResource BanjianInk}" FontSize="12" FontWeight="SemiBold"
-                     AutomationProperties.AutomationId="BanjianProductStatus" />
-        </Border>
-
-        <TextBlock x:Name="BanjianProductDescription" Grid.Column="3"
-                   Foreground="{StaticResource Muted}" FontSize="13"
-                   VerticalAlignment="Center" TextWrapping="Wrap" LineHeight="19"
-                   Text="作业与学校通知同屏展示" />
-      </Grid>
-    </Border>
-  </Grid>
+        <TextBlock x:Name="FeedbackText" Margin="0,10,0,0" Foreground="{StaticResource Muted}"
+                   TextWrapping="Wrap" LineHeight="20" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                   AutomationProperties.AutomationId="BanjianFeedback" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
 </UserControl>

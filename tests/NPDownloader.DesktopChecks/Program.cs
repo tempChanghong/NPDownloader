@@ -53,6 +53,8 @@ internal static partial class Program
                 ReleaseAddresses.ConsoleManifest("https://mirror.example.invalid/console-release.json") == "https://mirror.example.invalid/console-release.json" &&
                 ReleaseAddresses.ToolsCatalog("disabled") is null && ReleaseAddresses.ConsoleManifest("disabled") is null,
                 "explicit mirrors and disabled release sources survive configuration resolution");
+            CheckBanjianInstallCard(evidence);
+            CheckBanjianInstallProgress();
             CheckLayout(args[0]);
             CheckSelfUpgradeLayout(args[0]);
             CheckSelfUpgradeMaintenanceGuard(args[0]);

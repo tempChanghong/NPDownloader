@@ -81,7 +81,9 @@ namespace NPDownloader.App
             _ => null
         };
         internal string CloudHeaderStatus { get; private set; } = "";
-        internal string? RefreshHelpText => _confirmingUninstall ? "NPEduTools 正在确认卸载，刷新只检查 NPEduConsole。"
+        internal string? RefreshHelpText => _confirmingUninstall
+            ? BanjianCard.CanRefresh ? "NPEduTools 正在确认卸载，刷新只检查 NPEduConsole 和 Banjian。"
+                : "NPEduTools 正在确认卸载，刷新只检查 NPEduConsole。"
             : _localCheckFailed ? "本机状态刷新失败"
             : _lastCheck is { } time ? $"上次核对本机 {time:HH:mm:ss}" : null;
 
@@ -91,6 +93,7 @@ namespace NPDownloader.App
             ConsoleCard.StateChanged += UpdateSharedStatus;
             SchoolUninstallPanel.ContinueRequested += ContinueManagedUninstall;
             SchoolUninstallPanel.CancelRequested += CancelManagedUninstall;
+            BanjianCard.StateChanged += UpdateSharedStatus;
         }
 
         internal void LoadUse(string? preferenceFile)
@@ -231,17 +234,20 @@ namespace NPDownloader.App
         }
 
         internal bool IsChangingInstallation =>
+            BanjianCard.IsChangingInstallation ||
             _operation is ActiveOperation.Installing or ActiveOperation.Updating or ActiveOperation.Uninstalling;
 
         internal bool HasActiveMaintenance => IsChangingInstallation || ConsoleCard.IsChangingInstallation;
 
-        internal void Initialize(LocalSoftwareService service, ConsoleDownloadService consoleService)
+        internal void Initialize(LocalSoftwareService service, ConsoleDownloadService consoleService,
+            BanjianInstallService? banjianService = null)
         {
             if (service is null) throw new ArgumentNullException(nameof(service));
             if (consoleService is null) throw new ArgumentNullException(nameof(consoleService));
             if (_disposed) return;
             _service = service;
             ConsoleCard.Initialize(consoleService);
+            BanjianCard.Initialize(banjianService);
             _ = ReadStateAsync();
         }
 
@@ -253,6 +259,7 @@ namespace NPDownloader.App
             CancelAndDispose(ref _downloadCts);
             DiscardLocalUpdate();
             ConsoleCard.DisposeView();
+            BanjianCard.DisposeView();
         }
 
         private static void CancelAndDispose(ref CancellationTokenSource? source)
@@ -269,31 +276,39 @@ namespace NPDownloader.App
 
         private void ArrangeActions(double width)
         {
-            int actions = 0;
-            foreach (UIElement action in ActionPanel.Children)
-                if (action.Visibility == Visibility.Visible) actions++;
-            ActionPanel.Visibility = actions > 0 ? Visibility.Visible : Visibility.Collapsed;
             bool compact = width < 760;
             bool toolsFeatured = ToolsFeatureHeader.Visibility == Visibility.Visible;
             ToolsProductDescription.Visibility = toolsFeatured || compact ? Visibility.Collapsed : Visibility.Visible;
-            bool narrow = toolsFeatured
+            double textInset = ToolsProductIcon.Visibility == Visibility.Visible ? ToolsProductIcon.Width + ToolsProductIcon.Margin.Right : 0;
+            ApplyProductActionLayout(ActionPanel, ActionColumn, InfoPanel, width, toolsFeatured, textInset);
+            ConsoleCard.ApplyHomeLayout(toolsFeatured ? width < 620 : compact, compact);
+            BanjianCard.ApplyHomeLayout(width);
+        }
+
+        internal static void ApplyProductActionLayout(WrapPanel panel, ColumnDefinition column, FrameworkElement info,
+            double width, bool featured, double textInset)
+        {
+            int actions = 0;
+            foreach (UIElement action in panel.Children)
+                if (action.Visibility == Visibility.Visible) actions++;
+            panel.Visibility = actions > 0 ? Visibility.Visible : Visibility.Collapsed;
+            bool compact = width < 760;
+            bool narrow = featured
                 ? compact || width < 850 && actions > 2
                 : width < 620 || compact && actions > 3;
-            ActionColumn.Width = narrow ? new GridLength(0) : GridLength.Auto;
-            Grid.SetRow(ActionPanel, narrow ? 1 : 0);
-            Grid.SetColumn(ActionPanel, narrow ? 0 : 1);
-            ActionPanel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            ActionPanel.FlowDirection = narrow ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-            double textInset = ToolsProductIcon.Visibility == Visibility.Visible ? ToolsProductIcon.Width + ToolsProductIcon.Margin.Right : 0;
-            ActionPanel.Margin = narrow ? new Thickness(textInset, 6, 0, 0) : new Thickness(0);
-            InfoPanel.Margin = narrow ? new Thickness(0) : new Thickness(0, 0, 18, 0);
-            ConsoleCard.ApplyHomeLayout(toolsFeatured ? width < 620 : compact, compact);
+            column.Width = narrow ? new GridLength(0) : GridLength.Auto;
+            Grid.SetRow(panel, narrow ? 1 : 0);
+            Grid.SetColumn(panel, narrow ? 0 : 1);
+            panel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            panel.FlowDirection = narrow ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            panel.Margin = narrow ? new Thickness(textInset, 6, 0, 0) : new Thickness(0);
+            info.Margin = narrow ? new Thickness(0) : new Thickness(0, 0, 18, 0);
         }
 
         internal async Task RefreshAsync()
         {
             if (_disposed) return;
-            await Task.WhenAll(ReadStateAsync(), ConsoleCard.RefreshAsync());
+            await Task.WhenAll(ReadStateAsync(), ConsoleCard.RefreshAsync(), BanjianCard.RefreshAsync());
         }
 
         private string? VisibleCatalogProblem =>
@@ -311,7 +326,7 @@ namespace NPDownloader.App
             CatalogNoticeBorder.Visibility = CatalogNoticeText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             ConsoleCard.SuppressCloudProblem(shared);
             bool toolsBusy = _reading || _confirmingUninstall || _operation != ActiveOperation.None;
-            CanRefresh = !toolsBusy || !ConsoleCard.IsBusy;
+            CanRefresh = !toolsBusy || !ConsoleCard.IsBusy || BanjianCard.CanRefresh;
             HeaderStateChanged?.Invoke();
         }
 
@@ -1173,7 +1188,7 @@ namespace NPDownloader.App
             return string.Join("　·　", parts);
         }
 
-        private static string FormatSize(long bytes)
+        internal static string FormatSize(long bytes)
         {
             if (bytes <= 0) return "大小未知";
             if (bytes >= 1024L * 1024L * 1024L)

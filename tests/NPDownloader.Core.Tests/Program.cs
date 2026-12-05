@@ -228,6 +228,7 @@ internal static partial class Program
                 Check(crash.Engine.Recover(crash.Id).Code == "ROLLED_BACK" && crash.Machine.Back == 2 && crash.Machine.Forward == 1,
                     "recovery needed remote input or replayed the upgrade");
                 crash.Preserved();
+                CheckBanjianSetup(home, key, other).GetAwaiter().GetResult();
             }
             Console.WriteLine("PASS " + Checks + " assertions (signed fixture packages, private install substitute, no real product or tasks).");
             return 0;
