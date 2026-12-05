@@ -240,14 +240,14 @@ namespace NPDownloader.App
         internal bool HasActiveMaintenance => IsChangingInstallation || ConsoleCard.IsChangingInstallation;
 
         internal void Initialize(LocalSoftwareService service, ConsoleDownloadService consoleService,
-            BanjianInstallService? banjianService = null)
+            BanjianInstallService? banjianService = null, Uri? banjianPreviewPage = null)
         {
             if (service is null) throw new ArgumentNullException(nameof(service));
             if (consoleService is null) throw new ArgumentNullException(nameof(consoleService));
             if (_disposed) return;
             _service = service;
             ConsoleCard.Initialize(consoleService);
-            BanjianCard.Initialize(banjianService);
+            BanjianCard.Initialize(banjianService, banjianPreviewPage);
             _ = ReadStateAsync();
         }
 

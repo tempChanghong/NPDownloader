@@ -14,7 +14,13 @@ internal static partial class Program
 {
     private static void CheckBanjianInstallCard(string output)
     {
-        var card = new BanjianReservationCard();
+        Uri? openedPreview = null;
+        bool browserUnavailable = false;
+        var card = new BanjianReservationCard(url =>
+        {
+            if (browserUnavailable) throw new InvalidOperationException("Fixture browser unavailable");
+            openedPreview = url;
+        });
         var primary = Part<Button>(card, "PrimaryButton");
         var actions = Part<WrapPanel>(card, "ActionPanel");
         var open = Part<Button>(card, "OpenButton");
@@ -27,11 +33,28 @@ internal static partial class Program
 
         card.ApplyProductEmphasis(true);
         Show(notInstalled, null);
-        Check(heading.Text == "待发布" && !Visible(actions),
-            "Banjian without a signed catalog presents its reservation without an install action");
+        Check(heading.Text == "暂无安装渠道" && !Visible(actions),
+            "a disabled or custom Banjian channel has no public preview fallback");
+        var preview = ReleaseAddresses.BanjianPreviewPage(null);
+        Set(card, "_previewPage", preview);
+        Set(card, "_service", new BanjianInstallService(null, null));
+        Show(notInstalled, null);
+        Check(heading.Text == "预览版已发布" && Visible(actions) && Equals(primary.Content, "获取预览版") && !Visible(open),
+            "Banjian offers the official preview while the signed catalog has no release");
+        Capture("banjian-preview");
+        primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(openedPreview == preview && openedPreview?.AbsoluteUri == "https://github.com/tempChanghong/Banjian/releases" &&
+              !card.IsChangingInstallation && feedback.Text == "安装完成后，回到下载器刷新。",
+            "the manual action opens only the official release page without entering installation");
+        browserUnavailable = true;
+        primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(feedback.Text.Contains("无法打开浏览器") && !card.IsChangingInstallation,
+            "failure to open the browser stays on the preview card");
+        Set(card, "_feedback", null);
         Show(notInstalled, null, "暂时无法检查发行目录。");
-        Check(heading.Text == "渠道暂不可用" && feedback.Text.Contains("发行目录") && !Visible(actions),
-            "a configured Banjian catalog failure is distinct from an unpublished channel");
+        Check(heading.Text == "渠道暂不可用" && feedback.Text.Contains("发行目录") &&
+              Visible(actions) && Equals(primary.Content, "获取预览版"),
+            "a public catalog failure is distinct and still offers the official manual download");
         Show(notInstalled, latest);
         Check(heading.Text == "可安装" && Visible(actions) && Equals(primary.Content, "下载安装 1.0.0-rc.2") && !Visible(open),
             "a verified first release enables Banjian install");

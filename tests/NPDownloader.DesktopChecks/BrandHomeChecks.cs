@@ -44,8 +44,8 @@ internal static partial class Program
         Call(console, "Render");
 
         Check(banjianIcon.Source is BitmapSource { PixelWidth: 64, PixelHeight: 64 } &&
-            banjianName.Text == "Banjian" && banjianStatus.Text == "待发布" &&
-            banjianFeaturedStatus.Text == "待发布" && !banjian.Focusable,
+            banjianName.Text == "Banjian" && banjianStatus.Text == "暂无安装渠道" &&
+            banjianFeaturedStatus.Text == "暂无安装渠道" && !banjian.Focusable,
             "Banjian uses the bundled artwork and passive pre-release copy in both roles");
 
         var narrow = new Size(700, 500);

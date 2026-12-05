@@ -83,9 +83,11 @@ namespace NPDownloader.App
                 Loaded += (_, _) =>
                 {
                     var publisher = ReadPublisherKey();
+                    var banjianChannel = Setting("BanjianInstallerManifestUri");
                     SoftwareCenter.Initialize(CreateLocalSoftwareService(),
                         new ConsoleDownloadService(ReleaseAddresses.ConsoleManifest(Setting("ConsoleReleaseManifestUri")), publisher, _cloudRequests),
-                        new BanjianInstallService(Setting("BanjianInstallerManifestUri"), publisher));
+                        new BanjianInstallService(ReleaseAddresses.BanjianManifest(banjianChannel), publisher),
+                        ReleaseAddresses.BanjianPreviewPage(banjianChannel));
                 };
             }
             Closing += (_, args) =>

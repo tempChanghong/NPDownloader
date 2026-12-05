@@ -53,6 +53,14 @@ internal static partial class Program
                 ReleaseAddresses.ConsoleManifest("https://mirror.example.invalid/console-release.json") == "https://mirror.example.invalid/console-release.json" &&
                 ReleaseAddresses.ToolsCatalog("disabled") is null && ReleaseAddresses.ConsoleManifest("disabled") is null,
                 "explicit mirrors and disabled release sources survive configuration resolution");
+            const string banjianPreviewCatalog = "https://storage.newfires.top/banjian/preview/banjian-installer.json";
+            const string banjianMirror = "https://mirror.example.invalid/banjian-installer.json";
+            Check(ReleaseAddresses.BanjianManifest("") == banjianPreviewCatalog &&
+                ReleaseAddresses.BanjianPreviewPage(banjianPreviewCatalog) is not null &&
+                ReleaseAddresses.BanjianManifest(banjianMirror) == banjianMirror &&
+                ReleaseAddresses.BanjianPreviewPage(banjianMirror) is null &&
+                ReleaseAddresses.BanjianManifest("disabled") is null && ReleaseAddresses.BanjianPreviewPage("disabled") is null,
+                "the Banjian preview uses its fixed official source while explicit mirror and disabled modes stay scoped");
             CheckBanjianInstallCard(evidence);
             CheckBanjianInstallProgress();
             CheckLayout(args[0]);
