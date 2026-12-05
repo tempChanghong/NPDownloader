@@ -28,6 +28,7 @@ namespace NPDownloader.Core
             Latest = latest;
             PackageReady = packageReady;
             BlockReason = local.BlockReason;
+            CanStartInstall = local.CanStartInstall;
             UninstallProtection = local.UninstallProtection;
             CatalogProblem = catalogProblem;
         }
@@ -38,6 +39,7 @@ namespace NPDownloader.Core
         public bool HasUpdate => InstalledVersion is { } installed && Latest is { } latest && Version.Parse(latest.Version) > Version.Parse(installed);
         public bool PackageReady { get; }
         public string? BlockReason { get; }
+        public bool CanStartInstall { get; }
         public string UninstallProtection { get; }
         public bool WaitingForToolsExit => BlockReason == WindowsLocalSoftware.RunningHint;
         public string? CatalogProblem { get; }
@@ -47,11 +49,13 @@ namespace NPDownloader.Core
 
     public enum LocalSoftwareOutcome { BeforeNative, Confirmed, CanceledBeforeNative, DownloadInterrupted, NeedsInspection }
 
-    internal sealed class LocalSoftwareAttempt(string version, string? originalRoot, string? manifestHash)
+    internal sealed class LocalSoftwareAttempt(string version, string? originalRoot, string? manifestHash,
+        bool restartUnconfirmed = false)
     {
         internal string Version { get; } = version;
         internal string? OriginalRoot { get; } = originalRoot;
         internal string? ManifestHash { get; } = manifestHash;
+        internal bool RestartUnconfirmed { get; } = restartUnconfirmed;
         internal bool IsUninstall => ManifestHash is null;
     }
 
@@ -65,6 +69,7 @@ namespace NPDownloader.Core
         public string Message { get; }
         public LocalSoftwareOutcome Outcome { get; }
         public bool Succeeded => Outcome == LocalSoftwareOutcome.Confirmed;
+        public bool RestartUnconfirmed => Succeeded && Attempt?.RestartUnconfirmed == true;
         public string? SavedPath { get; }
         internal LocalSoftwareAttempt? Attempt { get; }
         internal LocalInstallation? Observed { get; }
@@ -170,7 +175,7 @@ namespace NPDownloader.Core
         public Task<LocalSoftwareResult> InstallAsync(LocalRelease release, string? expectedInstalledVersion,
             IProgress<int> progress, CancellationToken token, IProgress<LocalSoftwareStage>? stage = null) => RunAsync(async () =>
         {
-            var before = RequireExpected(expectedInstalledVersion, checkBlocked: true);
+            var before = RequireExpected(expectedInstalledVersion, checkBlocked: true, allowRunningUpgrade: true);
             if (before is not null && Version.Parse(release.Version) <= Version.Parse(before.Version))
                 throw new UpdateException("VERSION_NOT_NEWER");
             var folder = await PrepareAsync(release, progress, token).ConfigureAwait(false);
@@ -189,11 +194,10 @@ namespace NPDownloader.Core
                 throw new UpdateException("INVALID_PACKAGE");
             WindowsFileLease.MarkInternetDownload(installer);
             var live = _platform.Inspect();
-            if (!WindowsLocalSoftware.SameInstallation(live, before) || live.BlockReason is not null)
-                throw new UpdateException(live.BlockReason is null ? "INSTALLATION_CHANGED" : "IN_USE");
+            bool localUpgrade = WindowsLocalSoftware.CheckInstallHandoff(live, before, verified);
             token.ThrowIfCancellationRequested();
             var attempt = new LocalSoftwareAttempt(version, before?.Root, verified.PackageManifestSha256);
-            return RunNative(attempt, (starting, started) => _platform.Install(verified.InstallerPath, before, starting, started), stage);
+            return RunNative(attempt, (starting, started) => _platform.Install(verified, before, starting, started), stage, localUpgrade);
         }, token);
 
         public Task<LocalSoftwareResult> UninstallAsync(string expectedInstalledVersion, CancellationToken token,
@@ -212,7 +216,7 @@ namespace NPDownloader.Core
                 : throw new ArgumentException("A pending local operation is required.", nameof(previous));
 
         private LocalSoftwareResult RunNative(LocalSoftwareAttempt attempt, Func<Action, Action, int> run,
-            IProgress<LocalSoftwareStage>? stage)
+            IProgress<LocalSoftwareStage>? stage, bool localUpgrade = false)
         {
             bool launchRequested = false;
             bool started = false;
@@ -230,9 +234,15 @@ namespace NPDownloader.Core
                 });
                 if (!attempt.IsUninstall && exit == 2)
                     return new("安装程序在开始写入前已取消。", LocalSoftwareOutcome.CanceledBeforeNative);
-                note = exit switch
+                if (localUpgrade && exit == WindowsLocalSoftware.RestartUnconfirmedExitCode)
+                {
+                    attempt = new(attempt.Version, attempt.OriginalRoot, attempt.ManifestHash, restartUnconfirmed: true);
+                    note = null;
+                }
+                else note = exit switch
                 {
                     0 => null,
+                    7 when localUpgrade => "安装准备未通过。请核对是否正在录课、自习或等待管理员验证。",
                     7 when !attempt.IsUninstall => "安装准备检查未通过，安装程序已停止。",
                     8 when !attempt.IsUninstall => "安装准备检查要求重启 Windows，本次尚未安装。",
                     _ => $"Windows 程序退出代码 {exit}。"
@@ -258,7 +268,12 @@ namespace NPDownloader.Core
                 if (!attempt.IsUninstall && observed.State == "INSTALLED" && observed.Installation is { } installed &&
                     (attempt.OriginalRoot is null || FileSafety.SamePath(attempt.OriginalRoot, installed.Root)) &&
                     PackageVerifier.VerifyInstalledFiles(installed, attempt.Version, attempt.ManifestHash!))
+                {
+                    if (attempt.RestartUnconfirmed)
+                        return new($"版本 {attempt.Version} 的文件已核对。原会话启动尚未确认，请打开 NPEduTools 核对。",
+                            LocalSoftwareOutcome.Confirmed, attempt: attempt, observed: observed);
                     return new((note ?? "") + $"本机版本 {attempt.Version}，安装文件已核对。", LocalSoftwareOutcome.Confirmed, observed: observed);
+                }
             }
             catch (Exception error) when (IsServiceError(error))
             { observed = new("UNKNOWN"); }
@@ -269,7 +284,8 @@ namespace NPDownloader.Core
                 "NOT_INSTALLED" => "Windows 当前没有 NPEduTools 安装登记。",
                 _ => "暂时无法读取可信的 Windows 安装登记。"
             };
-            return new((note ?? "") + evidence, LocalSoftwareOutcome.NeedsInspection,
+            string pendingNote = attempt.RestartUnconfirmed ? "安装程序未能确认原会话已重新启动。" : note ?? "";
+            return new(pendingNote + evidence, LocalSoftwareOutcome.NeedsInspection,
                 attempt: attempt, observed: observed);
         }
 
@@ -300,12 +316,13 @@ namespace NPDownloader.Core
             finally { _operation.Release(); }
         }
 
-        private InnoInstallation? RequireExpected(string? version, bool checkBlocked)
+        private InnoInstallation? RequireExpected(string? version, bool checkBlocked, bool allowRunningUpgrade = false)
         {
             var state = _platform.Inspect();
             if (state.State == "UNKNOWN") throw new UpdateException("INSTALLATION_UNSUPPORTED");
             if (state.Installation?.Version != version) throw new UpdateException("INSTALLATION_CHANGED");
-            if (checkBlocked && state.BlockReason is not null) throw new UpdateException("IN_USE");
+            if (checkBlocked && state.BlockReason is not null && !(allowRunningUpgrade && state.CanStartInstall))
+                throw new UpdateException(allowRunningUpgrade && state.WaitingForToolsExit ? "TOOLS_EXIT_REQUIRED" : "IN_USE");
             return state.Installation;
         }
 
@@ -397,6 +414,8 @@ namespace NPDownloader.Core
         {
             Win32Exception { NativeErrorCode: 1223 } => "已取消 Windows 确认，本次操作未开始。",
             UpdateException { Code: "INVALID_PACKAGE" or "UNTRUSTED_PACKAGE" } => "安装包校验失败，未启动安装。请检查软件来源并重试。",
+            UpdateException { Code: "TOOLS_EXIT_REQUIRED" } =>
+                "本机版本或所选安装包暂不支持自动停机更新。请保存录课或自习，从托盘完整退出 NPEduTools 后重试。",
             UpdateException { Code: "IN_USE" } => "本机有正在运行或等待核对的操作，请查看刷新后的提示再重试。",
             UpdateException { Code: "INSTALLATION_CHANGED" or "INSTALLATION_UNSUPPORTED" or "VERSION_NOT_NEWER" } =>
                 "本机安装状态或版本已变化，请刷新核对后再操作。",

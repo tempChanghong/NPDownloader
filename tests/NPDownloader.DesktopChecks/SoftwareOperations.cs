@@ -34,6 +34,7 @@ internal static partial class Program
             var root = (FrameworkElement)shell.Content;
             var tabs = Part<TabControl>(shell, "DownloaderTabs");
             var view = Part<SoftwareCenterView>(shell, "SoftwareCenter");
+            var softwareScroll = Part<ScrollViewer>(view, "SoftwareProductScrollViewer");
             var resultPanel = Part<Panel>(view, "OperationResultPanel");
             var progressPanel = Part<Panel>(view, "ProgressPanel");
             var confirmPanel = Part<Panel>(view, "UninstallConfirmPanel");
@@ -81,7 +82,7 @@ internal static partial class Program
                 }), bundle);
             try
             {
-                CallWith(view, "Initialize", service, new ConsoleDownloadService(null));
+                view.Initialize(service, new ConsoleDownloadService(null));
                 Layout(root, new Size(700, 500));
                 WaitFor(() => builtIn.IsEnabled && Visible(builtIn) && refresh.IsEnabled, "offline built-in action");
                 Click(builtIn);
@@ -289,6 +290,26 @@ internal static partial class Program
                 Check(platform.Installs == 2 && attempts == 1 && transportCalls == requestsBeforeLocalUpdate,
                     "the offline confirmation uses the only new native handoff and starts no HTTP request");
                 RefreshAndReturn("已确认更新");
+                platform.ToolsRunning = platform.SupportsRunningUpgrade = true;
+                Click(refresh);
+                WaitFor(() => (localSnapshot.GetValue(view) as LocalSoftwareSnapshot)?.WaitingForToolsExit == true,
+                    "the offline card recognizes a running, upgrade-capable install");
+                Check(localItem.IsEnabled && Part<Button>(view, "MoreActionsButton").IsEnabled && !uninstallItem.IsEnabled,
+                    "additional actions expose local upgrade without enabling uninstall while Tools is running");
+                uninstallItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Check(localItem.IsEnabled && platform.Uninstalls == 1,
+                    "a synthetic click on disabled uninstall does not prevent the running upgrade");
+
+                var restartNotice = new LocalSoftwareResult("原会话启动尚未确认，请打开 NPEduTools 核对。",
+                    LocalSoftwareOutcome.Confirmed, attempt: new(latest, null, Digest, restartUnconfirmed: true),
+                    observed: platform.Inspect());
+                var feedbackType = typeof(SoftwareCenterView).GetNestedType("OperationFeedback", Private);
+                CallWith(view, "ShowResult", New(feedbackType, "更新", restartNotice, null, null, null, null, false));
+                Call(view, "Render");
+                Check(title.Text == "文件已更新，启动待核对" && details.Text.Contains("请打开 NPEduTools") &&
+                    Visible(open) && !Visible(next) && !Visible(update),
+                    "the verified update warns about restart and offers Open without another install");
+                RefreshAndReturn("文件已更新，启动待核对");
             }
             finally
             {
@@ -301,12 +322,12 @@ internal static partial class Program
             {
                 foreach (var size in new[] { new Size(620, 500), new Size(700, 500), new Size(1024, 640) })
                 {
+                    softwareScroll.ScrollToTop();
                     Layout(root, size);
                     Check(Visible(panel) && panel is Panel { Background: null } &&
                           ReferenceEquals(panel.Parent, Part<Grid>(view, "OperationSlot")) &&
                           infoPanel.IsAncestorOf(Part<Grid>(view, "OperationSlot")) &&
-                          (action is null || ReferenceEquals(action.Parent, commands) && WithinViewport(action, root, size)) &&
-                          consoleCard.TranslatePoint(new Point(), root).Y < size.Height - 36,
+                          (action is null || ReferenceEquals(action.Parent, commands) && WithinViewport(action, root, size)),
                         $"{label} has a readable card and reachable action at {size.Width}x{size.Height}");
                     if (action is not null)
                     {
@@ -327,7 +348,13 @@ internal static partial class Program
                     }
                     Shot(root, size, 96, output, label);
                     Shot(root, size, 144, output, label);
+                    consoleCard.BringIntoView();
+                    root.UpdateLayout();
+                    Check(WithinScrollViewport(consoleCard, softwareScroll),
+                        $"Console stays reachable while Tools shows {label} at {size.Width}x{size.Height}");
                 }
+                softwareScroll.ScrollToTop();
+                root.UpdateLayout();
             }
 
             void RefreshAndReturn(string expected)
@@ -401,10 +428,12 @@ internal static partial class Program
         internal int Installs, Uninstalls;
         internal bool KeepRegistration;
         internal string UninstallProtection = "UNMANAGED";
-        internal bool Blocked;
+        internal bool Blocked, ToolsRunning, SupportsRunningUpgrade;
         public LocalInstallation Inspect() => Version is null ? new("NOT_INSTALLED") :
-            new("INSTALLED", new InnoInstallation(directory, Version), Blocked ? "fixture already in use" : null, UninstallProtection);
-        public int Install(string installer, InnoInstallation original, Action starting, Action started)
+            new("INSTALLED", new InnoInstallation(directory, Version),
+                Blocked ? "fixture already in use" : ToolsRunning ? WindowsLocalSoftware.RunningHint : null,
+                UninstallProtection, SupportsRunningUpgrade);
+        public int Install(VerifiedRelease release, InnoInstallation original, Action starting, Action started)
         {
             starting();
             started();

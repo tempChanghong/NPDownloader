@@ -107,7 +107,7 @@
     </ResourceDictionary>
   </UserControl.Resources>
 
-  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+  <ScrollViewer x:Name="SoftwareProductScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
     <StackPanel Margin="24,16,24,24" MaxWidth="920">
       <StackPanel x:Name="RoleChooser" Margin="0,4,0,8" Visibility="Collapsed"
                   PreviewKeyDown="UseChooserKeyDown"
@@ -125,7 +125,7 @@
           <RadioButton x:Name="ToolsRoleButton" Grid.Column="0" GroupName="SoftwareUseRole"
                        Style="{StaticResource ToolsRoleCardStyle}"
                        Checked="ToolsRoleChecked"
-                       AutomationProperties.Name="教室一体机，优先展示 NPEduTools"
+                       AutomationProperties.Name="教室一体机，优先展示教室软件"
                        AutomationProperties.AutomationId="ToolsRoleButton">
             <StackPanel>
               <Grid Margin="0,0,28,0">
@@ -148,12 +148,12 @@
                                AutomationProperties.AutomationId="ToolsCurrentUseText" />
                   </WrapPanel>
                   <Border Style="{StaticResource SoftwareRoleLabel}" Background="#E3EEE8" Margin="0,4,0,0" HorizontalAlignment="Left">
-                    <TextBlock Text="优先展示 NPEduTools" Foreground="#17664C" FontSize="12" FontWeight="SemiBold" />
+                    <TextBlock Text="优先展示教室软件" Foreground="#17664C" FontSize="12" FontWeight="SemiBold" />
                   </Border>
                 </StackPanel>
               </Grid>
               <TextBlock Margin="0,12,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap" LineHeight="21"
-                         Text="为教室大屏安装 NPEduTools，使用自习监测、录课和课堂快捷工具。" />
+                         Text="使用 NPEduTools 监测自习、录课。Banjian 将提供作业和学校通知看板。" />
             </StackPanel>
           </RadioButton>
 
@@ -411,6 +411,7 @@
           </StackPanel>
         </Border>
 
+        <local:BanjianReservationCard x:Name="BanjianCard" />
         <local:ConsoleDownloadCard x:Name="ConsoleCard" Margin="0,0,0,12" />
       </StackPanel>
     </StackPanel>

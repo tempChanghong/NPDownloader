@@ -11,7 +11,8 @@ using Microsoft.Win32;
 
 namespace NPDownloader.Core
 {
-    internal sealed class LocalInstallation(string state, InnoInstallation? installation, string? blockReason, string uninstallProtection)
+    internal sealed class LocalInstallation(string state, InnoInstallation? installation, string? blockReason, string uninstallProtection,
+        bool supportsRunningUpgrade = false)
     {
         internal LocalInstallation(string state, InnoInstallation? installation = null, string? blockReason = null)
             : this(state, installation, blockReason, "UNMANAGED") { }
@@ -19,12 +20,16 @@ namespace NPDownloader.Core
         internal InnoInstallation? Installation { get; } = installation;
         internal string? BlockReason { get; } = blockReason;
         internal string UninstallProtection { get; } = uninstallProtection;
+        internal bool SupportsRunningUpgrade { get; } = supportsRunningUpgrade;
+        internal bool WaitingForToolsExit => BlockReason == WindowsLocalSoftware.RunningHint;
+        internal bool CanStartInstall => State is "NOT_INSTALLED" or "INSTALLED" &&
+            (BlockReason is null || (WaitingForToolsExit && SupportsRunningUpgrade));
     }
 
     internal interface ILocalSoftwarePlatform
     {
         LocalInstallation Inspect();
-        int Install(string installer, InnoInstallation? original, Action starting, Action started);
+        int Install(VerifiedRelease release, InnoInstallation? original, Action starting, Action started);
         int Uninstall(InnoInstallation installation, Action starting, Action started, Guid? uninstallAttempt = null);
         void Open(InnoInstallation installation);
     }
@@ -32,6 +37,8 @@ namespace NPDownloader.Core
     internal sealed class WindowsLocalSoftware : ILocalSoftwarePlatform
     {
         internal const string RunningHint = "NPEduTools 仍在运行。请先保存录课或自习，再从托盘完整退出后重试。";
+        internal const string LocalUpgradeDescription = "NPEduTools Setup - Local Upgrade 1";
+        internal const int RestartUnconfirmedExitCode = 201;
         internal const string UnknownHint = "无法核实本机安装。请在 Windows「已安装的应用」中检查原有安装。";
 
         public LocalInstallation Inspect()
@@ -43,32 +50,50 @@ namespace NPDownloader.Core
                 if (installed is null)
                     return running ? new("UNKNOWN", blockReason: "检测到正在运行的 NPEduTools，但找不到安装登记。请先核对是否使用了便携版。")
                         : new("NOT_INSTALLED");
-                string protection = ReadUninstallProtection(installed);
+                using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var installer = machine.OpenSubKey(InnoInstallation.InstallerKey);
+                string protection = ReadUninstallProtection(installed, installer);
                 return new("INSTALLED", installed, ManagedOperationPresent() ?
-                    "本机已有待处理的学校维护。请到「学校维护」核对后重试。" : running ? RunningHint : null, protection);
+                    "本机已有待处理的学校维护。请到「学校维护」核对后重试。" : running ? RunningHint : null,
+                    protection, installer?.GetValue("LocalUpgradeProtocol") is 1);
             }
             catch (Exception error) when (IsMachineError(error))
             { return new("UNKNOWN", blockReason: UnknownHint); }
         }
 
-        public int Install(string installer, InnoInstallation? original, Action starting, Action started)
+        public int Install(VerifiedRelease release, InnoInstallation? original, Action starting, Action started)
         {
             // Native Setup retains its UAC and busy checks, and the registered path on update.
             var live = Inspect();
-            if (!SameInstallation(live, original) || live.BlockReason is not null) throw new UpdateException("INSTALLATION_CHANGED");
+            bool localUpgrade = CheckInstallHandoff(live, original, release);
             if (original is not null && !WindowsInstallAccess.IsProtectedDirectory(original.Root))
                 throw new UpdateException("UNSAFE_LOCATION");
-            var setup = CreateInstallStartInfo(installer, original, original is null ? SchoolAccessPreset.PendingInstallerEnvelope() : null);
+            var setup = CreateInstallStartInfo(release.InstallerPath, original,
+                original is null ? SchoolAccessPreset.PendingInstallerEnvelope() : null, localUpgrade);
             starting();
             return Run(setup, started);
         }
 
-        internal static ProcessStartInfo CreateInstallStartInfo(string installer, InnoInstallation? original, string? schoolPreset)
+        internal static bool CheckInstallHandoff(LocalInstallation live, InnoInstallation? original, VerifiedRelease release)
+        {
+            if (!SameInstallation(live, original)) throw new UpdateException("INSTALLATION_CHANGED");
+            if (live.BlockReason is not null && !live.WaitingForToolsExit) throw new UpdateException("IN_USE");
+            bool localUpgrade = original is not null && live.SupportsRunningUpgrade && release.SupportsRunningUpgrade;
+            if (live.WaitingForToolsExit && !localUpgrade) throw new UpdateException("TOOLS_EXIT_REQUIRED");
+            return localUpgrade;
+        }
+
+        internal static ProcessStartInfo CreateInstallStartInfo(string installer, InnoInstallation? original, string? schoolPreset,
+            bool localUpgrade = false)
         {
             const string silentSetup = "/VERYSILENT /SP- /LANG=chinesesimplified /SUPPRESSMSGBOXES " +
                 "/NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS";
             string arguments = silentSetup;
-            if (original is not null) arguments += " /DIR=\"" + original.Root + "\"";
+            if (original is not null)
+            {
+                arguments += " /DIR=\"" + original.Root + "\"";
+                if (localUpgrade) arguments += " /NPLOCALUPGRADE=1";
+            }
             else if (schoolPreset is not null) arguments += " /NPSCHOOLACCESS=" + schoolPreset;
             return CreateStartInfo(installer, arguments, elevated: true);
         }
@@ -95,10 +120,8 @@ namespace NPDownloader.Core
             return Run(path, args, true, started);
         }
 
-        private static string ReadUninstallProtection(InnoInstallation installation)
+        private static string ReadUninstallProtection(InnoInstallation installation, RegistryKey? key)
         {
-            using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-            using var key = hive.OpenSubKey(@"Software\NPEduTools\Installer");
             if (key?.GetValue("ManagedUninstallProtocol") is not 1) return "LEGACY";
             if (key.GetValue("ManagedUninstallRoot") is not string root || !FileSafety.SamePath(root, installation.Root) ||
                 key.GetValue("ManagedUninstallBinding") is not string { Length: > 0 and <= 8192 } body) return "UNKNOWN";

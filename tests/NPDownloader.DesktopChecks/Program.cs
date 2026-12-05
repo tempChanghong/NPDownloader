@@ -53,6 +53,8 @@ internal static partial class Program
                 ReleaseAddresses.ConsoleManifest("https://mirror.example.invalid/console-release.json") == "https://mirror.example.invalid/console-release.json" &&
                 ReleaseAddresses.ToolsCatalog("disabled") is null && ReleaseAddresses.ConsoleManifest("disabled") is null,
                 "explicit mirrors and disabled release sources survive configuration resolution");
+            CheckBanjianInstallCard(evidence);
+            CheckBanjianInstallProgress();
             CheckLayout(args[0]);
             CheckSelfUpgradeLayout(args[0]);
             CheckSelfUpgradeMaintenanceGuard(args[0]);
@@ -184,6 +186,8 @@ internal static partial class Program
         var toolsHeader = Part<ProductFeatureHeader>(software, "ToolsFeatureHeader");
         var consoleHeader = Part<ProductFeatureHeader>(console, "ConsoleFeatureHeader");
         var portable = Part<System.Windows.Controls.Primitives.ToggleButton>(console, "PortableToggle");
+        var softwareScroll = Part<ScrollViewer>(software, "SoftwareProductScrollViewer");
+        var banjianCard = Part<BanjianReservationCard>(software, "BanjianCard");
         var preset = Part<SchoolAccessPresetCard>(shell, "SchoolPresetCard");
         var roleChooser = Part<FrameworkElement>(software, "RoleChooser");
         var classroom = Part<RadioButton>(software, "ToolsRoleButton");
@@ -285,6 +289,8 @@ internal static partial class Program
         SetConsole(false);
         Check(install.IsEnabled && saveZip.IsEnabled && !Visible(primary) && !Visible(cloudZip),
             "local actions stay usable while both cloud checks are stalled");
+        Layout(root, new Size(700, 500));
+        Check(MatchingCardSize(banjianCard, toolsCard), "both classroom cards match while cloud checks are stalled");
         Set(software, "_reading", false);
         Set(console, "_readingZip", false);
         Set(console, "_readingSetup", false);
@@ -294,13 +300,13 @@ internal static partial class Program
 
         foreach (var size in new[] { new Size(700, 500), new Size(1024, 640) })
         {
+            softwareScroll.ScrollToTop();
             Layout(root, size);
             Shot(root, size, 96, output, "offline");
             Shot(root, size, 144, output, "offline");
-            Check(WithinViewport(install, root, size) && WithinViewport(portable, root, size),
-                $"offline actions above the fold at {size.Width}x{size.Height}");
+            Check(WithinViewport(install, root, size), $"Tools offline action above the fold at {size.Width}x{size.Height}");
             Check(IsShownInTree(toolsHeader, root) && !IsShownInTree(consoleHeader, root),
-                $"only the recommended product has a brand header at {size.Width}x{size.Height}");
+                $"Tools uses the featured treatment while Console stays compact at {size.Width}x{size.Height}");
             Check(!IsShownInTree(openPreset, root), $"school entry belongs to maintenance at {size.Width}x{size.Height}");
             Check(WithinViewport(refresh, root, size) &&
                   Math.Abs(refresh.TranslatePoint(new Point(), root).Y - tab.TranslatePoint(new Point(), root).Y) < 6 &&
@@ -312,6 +318,12 @@ internal static partial class Program
                     icon.Children.Count == 1 && icon.Children[0] is System.Windows.Shapes.Path { Stroke: not null, Data: not null } &&
                     VisualTreeHelper.HitTest(button, new Point(6, 6)) is not null),
                 $"both header icons retain their full keyboard and pointer targets at {size.Width}x{size.Height}");
+            portable.BringIntoView();
+            root.UpdateLayout();
+            Check(WithinScrollViewport(portable, softwareScroll) && portable.ActualHeight >= 44,
+                $"Console offline action is reachable by scrolling at {size.Width}x{size.Height}");
+            Check(MatchingCardSize(banjianCard, toolsCard),
+                $"both classroom cards match offline before Tools is installed at {size.Width}x{size.Height}");
         }
         Check(AutomationProperties.GetName(switchRole) == "更改用途" &&
             AutomationProperties.GetHelpText(switchRole).Contains("教室一体机") &&
@@ -327,9 +339,14 @@ internal static partial class Program
         Check(!Visible(shared), "a healthy headline has no cloud notice or dedicated status row");
         foreach (var size in new[] { new Size(700, 500), new Size(1024, 640) })
         {
+            softwareScroll.ScrollToTop();
             Layout(root, size);
-            Check(WithinViewport(install, root, size) && WithinViewport(primary, root, size) &&
-                  WithinViewport(portable, root, size), $"both product entries remain reachable at {size.Width}x{size.Height}");
+            Check(WithinViewport(install, root, size) && WithinViewport(primary, root, size),
+                $"the first product actions remain above the fold at {size.Width}x{size.Height}");
+            portable.BringIntoView();
+            root.UpdateLayout();
+            Check(WithinScrollViewport(portable, softwareScroll) && portable.ActualHeight >= 44,
+                $"the Console portable entry remains reachable at {size.Width}x{size.Height}");
             portable.IsChecked = true;
             Layout(root, size);
             Check(IsShownInTree(saveZip, root) && IsShownInTree(cloudZip, root), "the portable entry still exposes both sources");
@@ -485,6 +502,19 @@ internal static partial class Program
         var point = element.TranslatePoint(new Point(), root);
         return point.X >= 0 && point.Y >= 0 && point.X + element.ActualWidth <= size.Width + 1 &&
             point.Y + element.ActualHeight <= size.Height + 1;
+    }
+
+    private static bool MatchingCardSize(FrameworkElement first, FrameworkElement second) =>
+        first.ActualHeight > 0 && first.ActualWidth > 0 &&
+        Math.Abs(first.ActualHeight - second.ActualHeight) <= 1 && Math.Abs(first.ActualWidth - second.ActualWidth) <= 1;
+
+    private static bool WithinScrollViewport(FrameworkElement element, ScrollViewer scroll)
+    {
+        var viewport = (ScrollContentPresenter)scroll.Template.FindName("PART_ScrollContentPresenter", scroll);
+        if (!IsShownInTree(element, viewport) || element.ActualHeight <= 0 || element.ActualWidth <= 0) return false;
+        var point = element.TranslatePoint(new Point(), viewport);
+        return point.X >= -1 && point.Y >= -1 && point.X + element.ActualWidth <= viewport.ActualWidth + 1 &&
+            point.Y + element.ActualHeight <= viewport.ActualHeight + 1;
     }
 
     private static void Shot(FrameworkElement root, Size size, int dpi, string output, string label)

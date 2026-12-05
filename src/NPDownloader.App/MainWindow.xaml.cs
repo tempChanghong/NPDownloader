@@ -80,8 +80,13 @@ namespace NPDownloader.App
             else
 #endif
             {
-                Loaded += (_, _) => SoftwareCenter.Initialize(CreateLocalSoftwareService(),
-                    new ConsoleDownloadService(ReleaseAddresses.ConsoleManifest(Setting("ConsoleReleaseManifestUri")), ReadPublisherKey(), _cloudRequests));
+                Loaded += (_, _) =>
+                {
+                    var publisher = ReadPublisherKey();
+                    SoftwareCenter.Initialize(CreateLocalSoftwareService(),
+                        new ConsoleDownloadService(ReleaseAddresses.ConsoleManifest(Setting("ConsoleReleaseManifestUri")), publisher, _cloudRequests),
+                        new BanjianInstallService(Setting("BanjianInstallerManifestUri"), publisher));
+                };
             }
             Closing += (_, args) =>
             {

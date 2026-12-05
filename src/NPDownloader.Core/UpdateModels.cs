@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using Microsoft.Win32;
 
@@ -71,6 +72,10 @@ namespace NPDownloader.Core
         public string InstallerPath { get; }
         public string Version { get; }
         public string PackageManifestSha256 { get; }
+        // Inno reserves 60 characters in the version resource and pads the description with ASCII spaces.
+        internal bool SupportsRunningUpgrade =>
+            string.Equals(FileVersionInfo.GetVersionInfo(InstallerPath).FileDescription?.TrimEnd(' '),
+                WindowsLocalSoftware.LocalUpgradeDescription, StringComparison.Ordinal);
         internal void CopyInstaller(Stream target) { _installer.Position = 0; _installer.CopyTo(target); }
         public void Dispose() { _installer.Dispose(); }
     }

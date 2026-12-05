@@ -27,7 +27,7 @@ internal static partial class Program
         public string Folder, Version;
         public byte[] Manifest;
         public Dictionary<string, byte[]> Files;
-        public Release(string folder, string version, RSA key, bool extra)
+        public Release(string folder, string version, RSA key, bool extra, byte[] installer = null)
         {
             Folder = folder; Version = version;
             Directory.CreateDirectory(folder);
@@ -38,7 +38,7 @@ internal static partial class Program
             if (extra) Files.Add("app/new-component.dll", Utf8.GetBytes("fixture library"));
             Manifest = Utf8.GetBytes(new JavaScriptSerializer().Serialize(new { packageId = "NPEduTools-v" + version, version = "v" + version,
                 rid = "win-x64", selfContained = true, files = Files.Select(f => new { path = f.Key, length = f.Value.Length, sha256 = Hash(f.Value) }).ToArray() }));
-            var setup = Utf8.GetBytes("inert fixture installer " + version);
+            var setup = installer ?? Utf8.GetBytes("inert fixture installer " + version);
             var envelope = Utf8.GetBytes(string.Join("\n", "NPDownloader-release-v1", "NPEduTools", "win-x64", version, Hash(setup), Hash(Manifest), ""));
             File.WriteAllBytes(Path.Combine(folder, "setup.exe"), setup);
             File.WriteAllBytes(Path.Combine(folder, "release.manifest"), envelope);
@@ -147,6 +147,7 @@ internal static partial class Program
                 VerifyConsoleDownloadRetryAsync(home).GetAwaiter().GetResult();
                 VerifyToolsDownloadRetryAsync(home, key.ToXmlString(false), old, next).GetAwaiter().GetResult();
                 VerifyLocalUpdateAsync(home, key, old, next, foreign).GetAwaiter().GetResult();
+                VerifyRunningToolsUpgradeAsync(home, key, old, next).GetAwaiter().GetResult();
                 VerifySchoolAccessPreset(home);
                 Reject(() => verifier.Verify(foreign.Folder).Dispose(), "accepted foreign key");
                 using (var trusted = verifier.Verify(old.Folder))
@@ -227,6 +228,7 @@ internal static partial class Program
                 Check(crash.Engine.Recover(crash.Id).Code == "ROLLED_BACK" && crash.Machine.Back == 2 && crash.Machine.Forward == 1,
                     "recovery needed remote input or replayed the upgrade");
                 crash.Preserved();
+                CheckBanjianSetup(home, key, other).GetAwaiter().GetResult();
             }
             Console.WriteLine("PASS " + Checks + " assertions (signed fixture packages, private install substitute, no real product or tasks).");
             return 0;

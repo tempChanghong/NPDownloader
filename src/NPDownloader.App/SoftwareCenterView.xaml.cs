@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -80,7 +81,9 @@ namespace NPDownloader.App
             _ => null
         };
         internal string CloudHeaderStatus { get; private set; } = "";
-        internal string? RefreshHelpText => _confirmingUninstall ? "NPEduTools 正在确认卸载，刷新只检查 NPEduConsole。"
+        internal string? RefreshHelpText => _confirmingUninstall
+            ? BanjianCard.CanRefresh ? "NPEduTools 正在确认卸载，刷新只检查 NPEduConsole 和 Banjian。"
+                : "NPEduTools 正在确认卸载，刷新只检查 NPEduConsole。"
             : _localCheckFailed ? "本机状态刷新失败"
             : _lastCheck is { } time ? $"上次核对本机 {time:HH:mm:ss}" : null;
 
@@ -90,6 +93,7 @@ namespace NPDownloader.App
             ConsoleCard.StateChanged += UpdateSharedStatus;
             SchoolUninstallPanel.ContinueRequested += ContinueManagedUninstall;
             SchoolUninstallPanel.CancelRequested += CancelManagedUninstall;
+            BanjianCard.StateChanged += UpdateSharedStatus;
         }
 
         internal void LoadUse(string? preferenceFile)
@@ -201,6 +205,19 @@ namespace NPDownloader.App
                     ProductPanel.Children.Remove(primary);
                     ProductPanel.Children.Insert(0, primary);
                 }
+                int banjianIndex = classroom ? 1 : 2;
+                if (ProductPanel.Children.IndexOf(BanjianCard) != banjianIndex)
+                {
+                    ProductPanel.Children.Remove(BanjianCard);
+                    ProductPanel.Children.Insert(banjianIndex, BanjianCard);
+                }
+                BanjianCard.ApplyProductEmphasis(classroom);
+                BanjianCard.Margin = classroom ? new Thickness(0, 16, 0, 0) : new Thickness(0);
+                if (classroom)
+                    BanjianCard.SetBinding(MinHeightProperty, new Binding(nameof(ActualHeight)) { Source = SoftwareCard });
+                else
+                    BindingOperations.ClearBinding(BanjianCard, MinHeightProperty);
+
                 SoftwareCard.Margin = classroom ? new Thickness(0) : new Thickness(0, 14, 0, 0);
                 ConsoleCard.Margin = classroom ? new Thickness(0, 14, 0, 0) : new Thickness(0);
                 SoftwareCard.Background = classroom ? Brushes.White : Brushes.Transparent;
@@ -217,17 +234,20 @@ namespace NPDownloader.App
         }
 
         internal bool IsChangingInstallation =>
+            BanjianCard.IsChangingInstallation ||
             _operation is ActiveOperation.Installing or ActiveOperation.Updating or ActiveOperation.Uninstalling;
 
         internal bool HasActiveMaintenance => IsChangingInstallation || ConsoleCard.IsChangingInstallation;
 
-        internal void Initialize(LocalSoftwareService service, ConsoleDownloadService consoleService)
+        internal void Initialize(LocalSoftwareService service, ConsoleDownloadService consoleService,
+            BanjianInstallService? banjianService = null)
         {
             if (service is null) throw new ArgumentNullException(nameof(service));
             if (consoleService is null) throw new ArgumentNullException(nameof(consoleService));
             if (_disposed) return;
             _service = service;
             ConsoleCard.Initialize(consoleService);
+            BanjianCard.Initialize(banjianService);
             _ = ReadStateAsync();
         }
 
@@ -239,6 +259,7 @@ namespace NPDownloader.App
             CancelAndDispose(ref _downloadCts);
             DiscardLocalUpdate();
             ConsoleCard.DisposeView();
+            BanjianCard.DisposeView();
         }
 
         private static void CancelAndDispose(ref CancellationTokenSource? source)
@@ -255,31 +276,39 @@ namespace NPDownloader.App
 
         private void ArrangeActions(double width)
         {
-            int actions = 0;
-            foreach (UIElement action in ActionPanel.Children)
-                if (action.Visibility == Visibility.Visible) actions++;
-            ActionPanel.Visibility = actions > 0 ? Visibility.Visible : Visibility.Collapsed;
             bool compact = width < 760;
             bool toolsFeatured = ToolsFeatureHeader.Visibility == Visibility.Visible;
             ToolsProductDescription.Visibility = toolsFeatured || compact ? Visibility.Collapsed : Visibility.Visible;
-            bool narrow = toolsFeatured
+            double textInset = ToolsProductIcon.Visibility == Visibility.Visible ? ToolsProductIcon.Width + ToolsProductIcon.Margin.Right : 0;
+            ApplyProductActionLayout(ActionPanel, ActionColumn, InfoPanel, width, toolsFeatured, textInset);
+            ConsoleCard.ApplyHomeLayout(toolsFeatured ? width < 620 : compact, compact);
+            BanjianCard.ApplyHomeLayout(width);
+        }
+
+        internal static void ApplyProductActionLayout(WrapPanel panel, ColumnDefinition column, FrameworkElement info,
+            double width, bool featured, double textInset)
+        {
+            int actions = 0;
+            foreach (UIElement action in panel.Children)
+                if (action.Visibility == Visibility.Visible) actions++;
+            panel.Visibility = actions > 0 ? Visibility.Visible : Visibility.Collapsed;
+            bool compact = width < 760;
+            bool narrow = featured
                 ? compact || width < 850 && actions > 2
                 : width < 620 || compact && actions > 3;
-            ActionColumn.Width = narrow ? new GridLength(0) : GridLength.Auto;
-            Grid.SetRow(ActionPanel, narrow ? 1 : 0);
-            Grid.SetColumn(ActionPanel, narrow ? 0 : 1);
-            ActionPanel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            ActionPanel.FlowDirection = narrow ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-            double textInset = ToolsProductIcon.Visibility == Visibility.Visible ? ToolsProductIcon.Width + ToolsProductIcon.Margin.Right : 0;
-            ActionPanel.Margin = narrow ? new Thickness(textInset, 6, 0, 0) : new Thickness(0);
-            InfoPanel.Margin = narrow ? new Thickness(0) : new Thickness(0, 0, 18, 0);
-            ConsoleCard.ApplyHomeLayout(toolsFeatured ? width < 620 : compact, compact);
+            column.Width = narrow ? new GridLength(0) : GridLength.Auto;
+            Grid.SetRow(panel, narrow ? 1 : 0);
+            Grid.SetColumn(panel, narrow ? 0 : 1);
+            panel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            panel.FlowDirection = narrow ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            panel.Margin = narrow ? new Thickness(textInset, 6, 0, 0) : new Thickness(0);
+            info.Margin = narrow ? new Thickness(0) : new Thickness(0, 0, 18, 0);
         }
 
         internal async Task RefreshAsync()
         {
             if (_disposed) return;
-            await Task.WhenAll(ReadStateAsync(), ConsoleCard.RefreshAsync());
+            await Task.WhenAll(ReadStateAsync(), ConsoleCard.RefreshAsync(), BanjianCard.RefreshAsync());
         }
 
         private string? VisibleCatalogProblem =>
@@ -297,7 +326,7 @@ namespace NPDownloader.App
             CatalogNoticeBorder.Visibility = CatalogNoticeText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             ConsoleCard.SuppressCloudProblem(shared);
             bool toolsBusy = _reading || _confirmingUninstall || _operation != ActiveOperation.None;
-            CanRefresh = !toolsBusy || !ConsoleCard.IsBusy;
+            CanRefresh = !toolsBusy || !ConsoleCard.IsBusy || BanjianCard.CanRefresh;
             HeaderStateChanged?.Invoke();
         }
 
@@ -364,7 +393,7 @@ namespace NPDownloader.App
         {
             if (_disposed || _service is null || _reading || _operation != ActiveOperation.None || NeedsInspection) return;
             var snapshot = _snapshot;
-            if (snapshot is null || snapshot.Latest is not { } release || snapshot.BlockReason is not null) return;
+            if (snapshot is null || snapshot.Latest is not { } release || !snapshot.CanStartInstall) return;
 
             bool isUpdate;
             string? expectedInstalled;
@@ -601,13 +630,10 @@ namespace NPDownloader.App
         {
             if (_disposed || _readingLocal || _confirmingUninstall || _operation != ActiveOperation.None || NeedsInspection) return;
             var snapshot = _snapshot;
-            if (snapshot is not { InstallationState: "INSTALLED" } ||
-                snapshot.BlockReason is not null && !snapshot.WaitingForToolsExit ||
-                string.IsNullOrWhiteSpace(snapshot.InstalledVersion))
-                return;
+            if (!CanBeginUninstall(snapshot)) return;
 
             _confirmingUninstall = true;
-            _uninstallVersion = snapshot.InstalledVersion;
+            _uninstallVersion = snapshot!.InstalledVersion;
             SetFeedback(null);
             Render();
             switch (snapshot.UninstallProtection)
@@ -618,6 +644,10 @@ namespace NPDownloader.App
                 default: SchoolUninstallPanel.ShowState("当前绑定待核对。请用原配对 Windows 账号打开 NPEduTools，再重新检查。", null, null, "重新核对"); break;
             }
         }
+
+        private static bool CanBeginUninstall(LocalSoftwareSnapshot? snapshot) =>
+            snapshot is { InstallationState: "INSTALLED" } && !string.IsNullOrWhiteSpace(snapshot.InstalledVersion) &&
+            (snapshot.BlockReason is null || (snapshot.WaitingForToolsExit && snapshot.UninstallProtection != "UNMANAGED"));
 
         private void MoreActionsClicked(object sender, RoutedEventArgs e)
         {
@@ -837,7 +867,9 @@ namespace NPDownloader.App
             StatusSummaryText.Visibility = !hasOperationState && StatusSummaryText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             BlockNoticeBorder.Visibility = blocked && normalActions ? Visibility.Visible : Visibility.Collapsed;
-            BlockNoticeText.Text = blocked ? $"当前暂不可安装、更新或卸载：{snapshot.BlockReason}" : "";
+            BlockNoticeText.Text = !blocked ? "" : snapshot.CanStartInstall
+                ? "NPEduTools 正在运行。支持自动停机的安装包可以继续更新。卸载前请完整退出。"
+                : $"当前暂不可安装、更新或卸载：{snapshot.BlockReason}";
 
             if (normalActions && isNotInstalled && latest is not null)
             {
@@ -852,7 +884,7 @@ namespace NPDownloader.App
                 PrimaryActionButton.Content = $"更新到 {latest.Version}";
                 PrimaryActionButton.Style = productAction;
                 PrimaryActionButton.Visibility = Visibility.Visible;
-                PrimaryActionButton.IsEnabled = !busy && !blocked;
+                PrimaryActionButton.IsEnabled = !busy && snapshot.CanStartInstall;
             }
             else
             {
@@ -871,8 +903,8 @@ namespace NPDownloader.App
             DownloadOnlyButton.IsEnabled = !busy;
 
             MoreActionsButton.Visibility = normalActions && isInstalled ? Visibility.Visible : Visibility.Collapsed;
-            MoreActionsButton.IsEnabled = !localBusy && (!blocked ||
-                snapshot.WaitingForToolsExit && snapshot.UninstallProtection != "UNMANAGED");
+            UninstallMenuItem.IsEnabled = normalActions && !localBusy && !NeedsInspection && CanBeginUninstall(snapshot);
+            MoreActionsButton.IsEnabled = !localBusy && (UninstallMenuItem.IsEnabled || CanImportLocalUpdate);
 
             ArrangeActions(ActualWidth);
         }
@@ -927,13 +959,15 @@ namespace NPDownloader.App
             bool pending = outcome == LocalSoftwareOutcome.NeedsInspection;
             OperationResultTitle.Text = outcome switch
             {
+                LocalSoftwareOutcome.Confirmed when feedback.Result?.RestartUnconfirmed == true => "文件已更新，启动待核对",
                 LocalSoftwareOutcome.Confirmed => $"已确认{feedback.Action}",
                 LocalSoftwareOutcome.NeedsInspection => $"{feedback.Action}结果待核对",
                 LocalSoftwareOutcome.DownloadInterrupted => $"下载中断，尚未开始{feedback.Action}",
                 _ when canceled => $"本次{feedback.Action}已取消",
                 _ => $"{feedback.Action}未完成"
             };
-            OperationResultTitle.Foreground = confirmed ? BadgeNeutralFg : pending || canceled || interrupted ? BadgeWarnFg : BadgeErrorFg;
+            OperationResultTitle.Foreground = pending || canceled || interrupted || feedback.Result?.RestartUnconfirmed == true
+                ? BadgeWarnFg : confirmed ? BadgeNeutralFg : BadgeErrorFg;
             OperationResultText.Text = DescribeOperationResult(feedback, confirmed, interrupted);
             OperationResultText.Visibility = OperationResultText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             OperationResultTitle.ToolTip = confirmed ? feedback.Result?.Message : null;
@@ -959,7 +993,8 @@ namespace NPDownloader.App
             var result = feedback.Result;
             if (!confirmed || result is null) return result?.Message ?? "";
 
-            string observation = result.ObservedVersion is { } version ? $"版本 {version}" : "";
+            string observation = result.RestartUnconfirmed ? result.Message :
+                result.ObservedVersion is { } version ? $"版本 {version}" : "";
             if (_snapshot is not { } snapshot || snapshot.InstallationState == result.ObservedInstallationState &&
                 snapshot.InstalledVersion == result.ObservedVersion) return observation;
 
@@ -1029,7 +1064,7 @@ namespace NPDownloader.App
             try { await ReadStateAsync(); }
             finally { _recheckingCatalog = false; }
             if (_disposed || _operationFeedback != feedback) return;
-            bool originalAvailable = _snapshot is { BlockReason: null } snapshot &&
+            bool originalAvailable = _snapshot is { CanStartInstall: true } snapshot &&
                 (feedback.OriginalVersion is null
                     ? snapshot.InstallationState == "NOT_INSTALLED"
                     : snapshot.InstallationState == "INSTALLED" && snapshot.InstalledVersion == feedback.OriginalVersion);
@@ -1153,7 +1188,7 @@ namespace NPDownloader.App
             return string.Join("　·　", parts);
         }
 
-        private static string FormatSize(long bytes)
+        internal static string FormatSize(long bytes)
         {
             if (bytes <= 0) return "大小未知";
             if (bytes >= 1024L * 1024L * 1024L)
