@@ -5,12 +5,21 @@ namespace NPDownloader.App
     internal static class ReleaseAddresses
     {
         private const string PublicRoot = "https://storage.newfires.top/";
+        private const string BanjianPreviewCatalog = PublicRoot + "banjian/preview/banjian-installer.json";
 
         internal static string? ToolsCatalog(string? configured) =>
             Resolve(configured, PublicRoot + "npedutools/software.json");
 
         internal static string? ConsoleManifest(string? configured) =>
             Resolve(configured, PublicRoot + "npeduconsole/console-release.json");
+
+        internal static string? BanjianManifest(string? configured) =>
+            Resolve(configured, BanjianPreviewCatalog);
+
+        internal static Uri? BanjianPreviewPage(string? configured) =>
+            string.Equals(BanjianManifest(configured), BanjianPreviewCatalog, StringComparison.Ordinal)
+                ? new Uri("https://github.com/tempChanghong/Banjian/releases")
+                : null;
 
         internal static Uri? SelfUpgradeManifest(string? configured)
         {

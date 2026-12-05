@@ -1,4 +1,6 @@
 using System;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -10,9 +12,11 @@ namespace NPDownloader.App
 {
     public partial class BanjianReservationCard : UserControl
     {
-        private enum CardAction { None, Open, Install, Update, Inspect, RefreshLocal }
+        private enum CardAction { None, Open, Install, Update, Preview, Inspect, RefreshLocal }
 
         private BanjianInstallService? _service;
+        private readonly Action<Uri> _launchPreviewPage;
+        private Uri? _previewPage;
         private BanjianInstallState? _installed;
         private BanjianSetupListing? _listing;
         private CancellationTokenSource? _readCts;
@@ -24,16 +28,23 @@ namespace NPDownloader.App
         private double _layoutWidth;
         private string? _feedback;
 
-        public BanjianReservationCard() => InitializeComponent();
+        public BanjianReservationCard() : this(LaunchPreviewPage) { }
+
+        internal BanjianReservationCard(Action<Uri> launchPreviewPage)
+        {
+            _launchPreviewPage = launchPreviewPage;
+            InitializeComponent();
+        }
 
         internal event Action? StateChanged;
         internal bool CanRefresh => _service is not null && _readCts is null && _installCts is null && !_localActionRunning;
         internal bool IsChangingInstallation => _nativeInFlight;
 
-        internal void Initialize(BanjianInstallService? service)
+        internal void Initialize(BanjianInstallService? service, Uri? previewPage)
         {
             if (_disposed || service is null || _service is not null) return;
             _service = service;
+            _previewPage = previewPage;
             _ = RefreshAsync();
         }
 
@@ -106,6 +117,8 @@ namespace NPDownloader.App
                     ? (CardAction.Update, release, $"更新到 {release.Version}") : (CardAction.Open, null, "打开软件");
             if (_installed?.State == "NOT_INSTALLED" && release is not null)
                 return (CardAction.Install, release, $"下载安装 {release.Version}");
+            if (_readCts is null && _installed is { State: "NOT_INSTALLED", Problem: null } && _previewPage is not null)
+                return (CardAction.Preview, null, "获取预览版");
             return (CardAction.None, null, "");
         }
 
@@ -114,6 +127,7 @@ namespace NPDownloader.App
             if (_disposed || _installCts is not null || _localActionRunning || _service is not { } service) return;
             var action = CurrentAction();
             if (action.Action == CardAction.Open) await RunLocalAsync(service.OpenInstalled);
+            else if (action.Action == CardAction.Preview && _previewPage is { } page) OpenPreviewPage(page);
             else if (action.Action == CardAction.Inspect) await RunLocalAsync(service.InspectPending);
             else if (action.Action == CardAction.RefreshLocal && CanRefresh)
             {
@@ -122,6 +136,25 @@ namespace NPDownloader.App
             }
             else if (action.Release is { } release && _installed?.Problem is null)
                 await RunInstallAsync(release, (progress, token) => service.InstallAsync(release, progress, token));
+        }
+
+        private void OpenPreviewPage(Uri page)
+        {
+            try
+            {
+                _launchPreviewPage(page);
+                _feedback = "安装完成后，回到下载器刷新。";
+            }
+            catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+            {
+                _feedback = "无法打开浏览器。请从 Banjian 官方 GitHub 发布页下载安装包。";
+            }
+            Render();
+        }
+
+        private static void LaunchPreviewPage(Uri page)
+        {
+            using var browser = Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true });
         }
 
         private async void OpenClicked(object sender, RoutedEventArgs e)
@@ -243,8 +276,10 @@ namespace NPDownloader.App
                 CardAction.RefreshLocal => "待核对",
                 CardAction.Install => "可安装",
                 CardAction.Update => "可更新",
+                CardAction.Preview when _listing?.Problem is null => "预览版已发布",
                 _ when _readCts is null && _listing?.Problem is not null => "渠道暂不可用",
-                _ => "待发布"
+                _ when _readCts is not null => "正在检查",
+                _ => "暂无安装渠道"
             };
             VersionLineText.Text = action.Action switch
             {
@@ -259,6 +294,7 @@ namespace NPDownloader.App
             {
                 CardAction.Update => $"安装包 {SoftwareCenterView.FormatSize(action.Release!.SizeBytes)}。更新沿用现有安装位置。",
                 CardAction.Install => $"安装包 {SoftwareCenterView.FormatSize(action.Release!.SizeBytes)}。整机安装，需管理员授权。",
+                CardAction.Preview => "在官方发布页下载安装包，下载后手动运行。",
                 CardAction.Open when _readCts is not null => "正在核对云端版本。",
                 CardAction.Open when _listing?.Problem is null => "暂无可用更新。",
                 _ => ""

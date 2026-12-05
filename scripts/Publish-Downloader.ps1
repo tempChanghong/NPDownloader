@@ -68,9 +68,7 @@ try {
         foreach ($entry in $overrides.GetEnumerator()) {
             $setting = $config.SelectSingleNode("/configuration/appSettings/add[@key='$($entry.Key)']")
             if (!$setting) { throw "Application configuration missing $($entry.Key)." }
-            $value = if ($entry.Value) { $entry.Value.AbsoluteUri }
-                elseif ($entry.Key -eq 'BanjianInstallerManifestUri') { '' }
-                else { 'disabled' }
+            $value = if ($entry.Value) { $entry.Value.AbsoluteUri } else { 'disabled' }
             $setting.SetAttribute('value', $value)
         }
         $config.Save($configPath)
