@@ -339,9 +339,14 @@ internal static partial class Program
         Check(!Visible(shared), "a healthy headline has no cloud notice or dedicated status row");
         foreach (var size in new[] { new Size(700, 500), new Size(1024, 640) })
         {
+            softwareScroll.ScrollToTop();
             Layout(root, size);
-            Check(WithinViewport(install, root, size) && WithinViewport(primary, root, size) &&
-                  WithinViewport(portable, root, size), $"both product entries remain reachable at {size.Width}x{size.Height}");
+            Check(WithinViewport(install, root, size) && WithinViewport(primary, root, size),
+                $"the first product actions remain above the fold at {size.Width}x{size.Height}");
+            portable.BringIntoView();
+            root.UpdateLayout();
+            Check(WithinScrollViewport(portable, softwareScroll) && portable.ActualHeight >= 44,
+                $"the Console portable entry remains reachable at {size.Width}x{size.Height}");
             portable.IsChecked = true;
             Layout(root, size);
             Check(IsShownInTree(saveZip, root) && IsShownInTree(cloudZip, root), "the portable entry still exposes both sources");

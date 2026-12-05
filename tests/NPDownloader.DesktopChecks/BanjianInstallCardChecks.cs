@@ -123,7 +123,11 @@ internal static partial class Program
                 Math.Abs(Top(toolsVersion, tools) - Top(banjianVersion, card)) <= 1 &&
                 Math.Abs(Top(toolsSummary, tools) - Top(banjianSummary, card)) <= 1 &&
                 Math.Abs(Top(toolsPrimary, tools) - Top(primary, card)) <= 1,
-                $"status, version, summary and update action share the Tools baselines at {size.Width}");
+                $"status, version, summary and update action share the Tools baselines at {size.Width} " +
+                $"(status {Top(toolsStatus, tools):0.0}/{Top(banjianStatus, card):0.0}, " +
+                $"version {Top(toolsVersion, tools):0.0}/{Top(banjianVersion, card):0.0}, " +
+                $"summary {Top(toolsSummary, tools):0.0}/{Top(banjianSummary, card):0.0}, " +
+                $"action {Top(toolsPrimary, tools):0.0}/{Top(primary, card):0.0})");
             bool narrow = expectedRow == 1;
             Check((Left(primary, card) < Left(open, card)) == narrow &&
                 (Left(toolsPrimary, tools) < Left(toolsOpen, tools)) == narrow &&

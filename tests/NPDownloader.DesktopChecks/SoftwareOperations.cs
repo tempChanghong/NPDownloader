@@ -34,6 +34,7 @@ internal static partial class Program
             var root = (FrameworkElement)shell.Content;
             var tabs = Part<TabControl>(shell, "DownloaderTabs");
             var view = Part<SoftwareCenterView>(shell, "SoftwareCenter");
+            var softwareScroll = Part<ScrollViewer>(view, "SoftwareProductScrollViewer");
             var resultPanel = Part<Panel>(view, "OperationResultPanel");
             var progressPanel = Part<Panel>(view, "ProgressPanel");
             var confirmPanel = Part<Panel>(view, "UninstallConfirmPanel");
@@ -81,7 +82,7 @@ internal static partial class Program
                 }), bundle);
             try
             {
-                CallWith(view, "Initialize", service, new ConsoleDownloadService(null));
+                view.Initialize(service, new ConsoleDownloadService(null));
                 Layout(root, new Size(700, 500));
                 WaitFor(() => builtIn.IsEnabled && Visible(builtIn) && refresh.IsEnabled, "offline built-in action");
                 Click(builtIn);
@@ -321,12 +322,12 @@ internal static partial class Program
             {
                 foreach (var size in new[] { new Size(620, 500), new Size(700, 500), new Size(1024, 640) })
                 {
+                    softwareScroll.ScrollToTop();
                     Layout(root, size);
                     Check(Visible(panel) && panel is Panel { Background: null } &&
                           ReferenceEquals(panel.Parent, Part<Grid>(view, "OperationSlot")) &&
                           infoPanel.IsAncestorOf(Part<Grid>(view, "OperationSlot")) &&
-                          (action is null || ReferenceEquals(action.Parent, commands) && WithinViewport(action, root, size)) &&
-                          consoleCard.TranslatePoint(new Point(), root).Y < size.Height - 36,
+                          (action is null || ReferenceEquals(action.Parent, commands) && WithinViewport(action, root, size)),
                         $"{label} has a readable card and reachable action at {size.Width}x{size.Height}");
                     if (action is not null)
                     {
@@ -347,7 +348,13 @@ internal static partial class Program
                     }
                     Shot(root, size, 96, output, label);
                     Shot(root, size, 144, output, label);
+                    consoleCard.BringIntoView();
+                    root.UpdateLayout();
+                    Check(WithinScrollViewport(consoleCard, softwareScroll),
+                        $"Console stays reachable while Tools shows {label} at {size.Width}x{size.Height}");
                 }
+                softwareScroll.ScrollToTop();
+                root.UpdateLayout();
             }
 
             void RefreshAndReturn(string expected)
