@@ -11,7 +11,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="Assets/npedutools.png;Assets/npeduconsole.png" />
+    <Resource Include="Assets/npedutools.png;Assets/npeduconsole.png;Assets/banjian.png;Assets/banjian-small.png" />
     <Resource Include="Assets/npdownloader.ico;Assets/npdownloader.png" />
     <InternalsVisibleTo Include="NPDownloader.DesktopChecks" />
     <InternalsVisibleTo Include="NPDownloader.ConsoleGuestChecks" />

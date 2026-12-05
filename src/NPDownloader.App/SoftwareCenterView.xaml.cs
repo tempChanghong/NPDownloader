@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -201,6 +202,19 @@ namespace NPDownloader.App
                     ProductPanel.Children.Remove(primary);
                     ProductPanel.Children.Insert(0, primary);
                 }
+                int banjianIndex = classroom ? 1 : 2;
+                if (ProductPanel.Children.IndexOf(BanjianCard) != banjianIndex)
+                {
+                    ProductPanel.Children.Remove(BanjianCard);
+                    ProductPanel.Children.Insert(banjianIndex, BanjianCard);
+                }
+                BanjianCard.ApplyProductEmphasis(classroom);
+                BanjianCard.Margin = classroom ? new Thickness(0, 16, 0, 0) : new Thickness(0);
+                if (classroom)
+                    BanjianCard.SetBinding(MinHeightProperty, new Binding(nameof(ActualHeight)) { Source = SoftwareCard });
+                else
+                    BindingOperations.ClearBinding(BanjianCard, MinHeightProperty);
+
                 SoftwareCard.Margin = classroom ? new Thickness(0) : new Thickness(0, 14, 0, 0);
                 ConsoleCard.Margin = classroom ? new Thickness(0, 14, 0, 0) : new Thickness(0);
                 SoftwareCard.Background = classroom ? Brushes.White : Brushes.Transparent;

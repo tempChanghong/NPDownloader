@@ -31,6 +31,12 @@ Console 目录须以 `console-release.json` 命名。清单与其声明的 Windo
 
 把 EXE 上传到 `npdownloader/stable/releases/<四段版本>/<EXE 文件名>`，通过公开域名读回核对 SHA-256，最后发布 [npdownloader/stable/latest.json](https://storage.newfires.top/npdownloader/stable/latest.json)。为 `latest.json` 配置绕过边缘缓存及 `Cache-Control: no-store`。相同版本的 EXE 对象保持字节不变。清单默认有效 14 天，可用 `-ValidDays` 调整为 1 到 31 天。续期、更换版本和撤包都使用比历史值更大的 `-Revision`。撤包时用 `-Withdrawn` 替代 EXE 与代码签名证书参数，先发布撤包清单，再处理旧对象。发布私钥留在发行端，客户端只访问公开 HTTPS。学校离线分发仍可直接使用签名 EXE。
 
+## Banjian 发布准备
+
+教室一体机用途依次展示 NPEduTools、Banjian 和 NPEduConsole。前两张使用相同尺寸的主卡，小窗口可纵向浏览。学校管理员用途仍以 NPEduConsole 为首，Banjian 显示为简洁的一行。Banjian 当前标为「待发布」，正式包就绪后再接入下载。
+
+R2 沿用现有 `novark-newfires` 桶，给 Banjian 保留独立的 `banjian/` 对象前缀。正式接入时先签 Windows x64 安装包，再按最终字节生成适配 Downloader 的签名清单。发布版本化安装包及其清单，从 `storage.newfires.top` 完整回读并比对长度和 SHA-256，最后更新 Banjian 的渠道入口并用发布版 Downloader 复验。为回退保留上一版对象及目录记录。预览与正式渠道使用独立入口。
+
 ## 现场操作
 
 - 「仅下载安装包」验签后另存原安装器，保留 Windows 的 Internet 来源标记。相同路径的既有文件会保留。下载完成时，界面仍显示原有安装状态。

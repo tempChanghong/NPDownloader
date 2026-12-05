@@ -20,6 +20,14 @@ internal static partial class Program
         var console = Part<ConsoleDownloadCard>(view, "ConsoleCard");
         var tools = Part<Border>(view, "SoftwareCard");
         var consoleSurface = Part<Border>(console, "ConsoleSurface");
+        var products = Part<Panel>(view, "ProductPanel");
+        var scroll = Part<ScrollViewer>(view, "SoftwareProductScrollViewer");
+        var banjian = Part<BanjianReservationCard>(view, "BanjianCard");
+        var banjianHero = Part<ProductFeatureHeader>(banjian, "BanjianFeatureHeader");
+        var banjianFeaturedStatus = Part<TextBlock>(banjian, "BanjianFeaturedStatus");
+        var banjianIcon = Part<Image>(banjian, "BanjianProductIcon");
+        var banjianName = Part<TextBlock>(banjian, "BanjianProductName");
+        var banjianStatus = Part<TextBlock>(banjian, "BanjianProductStatus");
         var toolsHero = Part<ProductFeatureHeader>(view, "ToolsFeatureHeader");
         var consoleHero = Part<ProductFeatureHeader>(console, "ConsoleFeatureHeader");
         var toolsAction = Part<Button>(view, "OpenButton");
@@ -35,6 +43,11 @@ internal static partial class Program
         Set(console, "_listing", New(typeof(ConsoleDownloadListing), release, null));
         Call(console, "Render");
 
+        Check(banjianIcon.Source is BitmapSource { PixelWidth: 64, PixelHeight: 64 } &&
+            banjianName.Text == "Banjian" && banjianStatus.Text == "待发布" &&
+            banjianFeaturedStatus.Text == "待发布" && !banjian.Focusable,
+            "Banjian uses the bundled artwork and passive pre-release copy in both roles");
+
         var narrow = new Size(700, 500);
         var wide = new Size(1024, 640);
         CaptureRole(false);
@@ -45,15 +58,19 @@ internal static partial class Program
         Set(console, "_installed", new ConsoleInstallState("UNKNOWN", null, null, null, true, "uninstall"));
         Call(console, "Render");
         ToggleRole("ToolsRoleButton");
+        Check(products.Children.IndexOf(banjian) == 1 && products.Children[2] == console,
+            "switching back to classroom restores the Banjian priority");
         tabs.SelectedIndex = 1;
         Layout(root, wide);
         tabs.SelectedIndex = 0;
         Layout(root, narrow);
+        console.BringIntoView();
+        root.UpdateLayout();
         Check(ReferenceEquals(console, Part<ConsoleDownloadCard>(view, "ConsoleCard")) &&
-            Equals(consoleAction.Content, "核对本机") && WithinViewport(consoleAction, root, narrow),
+            Equals(consoleAction.Content, "核对本机") && WithinScrollViewport(consoleAction, scroll),
             "the other product keeps its original reconciliation after switching use, tabs and window size");
         var pending = Part<TextBlock>(console, "SummaryText");
-        Check(pending.Text.Contains("上次卸载结果待核对") && TextInViewport(pending, narrow),
+        Check(pending.Text.Contains("上次卸载结果待核对") && WithinScrollViewport(pending, scroll),
             "the secondary row keeps the pending operation visible");
         Shot(root, narrow, 144, output, "classroom-console-pending");
 
@@ -61,10 +78,14 @@ internal static partial class Program
         Part<TextBlock>(console, "ProgressText").Text = "正在核对本机卸载结果…";
         Call(console, "Render");
         Layout(root, narrow);
+        console.BringIntoView();
+        root.UpdateLayout();
         Shot(root, narrow, 144, output, "classroom-console-progress");
-        Check(TextInViewport(Part<TextBlock>(console, "ProgressText"), narrow) && !IsShownInTree(consoleAction, root),
+        Check(WithinScrollViewport(Part<TextBlock>(console, "ProgressText"), scroll) && !IsShownInTree(consoleAction, root),
             "secondary progress remains attached to its product");
 
+        scroll.ScrollToTop();
+        root.UpdateLayout();
         Set(view, "_service", new LocalSoftwareService(null, null, Path.Combine(output, "unused-confirmation-cache")));
         var menu = Part<Button>(view, "MoreActionsButton").ContextMenu;
         var uninstall = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "卸载 NPEduTools"));
@@ -101,8 +122,12 @@ internal static partial class Program
         void CaptureRole(bool administrator)
         {
             string role = administrator ? "administrator" : "classroom";
+            Check(products.Children[0] == (administrator ? (UIElement)console : tools) &&
+                products.Children.IndexOf(banjian) == (administrator ? 2 : 1),
+                role + " keeps the recommended product first and places Banjian by device use");
             foreach (var size in new[] { narrow, wide })
             {
+                scroll.ScrollToTop();
                 Layout(root, size);
                 Shot(root, size, 144, output, role);
                 var feature = administrator ? consoleHero : toolsHero;
@@ -111,27 +136,45 @@ internal static partial class Program
                     feature.Icon is BitmapSource { PixelWidth: 256, PixelHeight: 256 } &&
                     feature.ProductName == (administrator ? "NPEduConsole" : "NPEduTools") &&
                     !IsShownInTree(administrator ? toolsHero : consoleHero, root),
-                    role + " has one full-width branded header and its standard-size product artwork");
+                    role + " keeps its primary product's branded header and standard-size artwork");
                 Check(IsShownInTree(secondary, root) && secondary.Background == Brushes.Transparent &&
                     secondary.BorderThickness.Equals(new Thickness(0, 1, 0, 0)),
                     role + " places the other product in a flat separated row");
-                Check(WithinViewport(toolsAction, root, size) && WithinViewport(consoleAction, root, size) &&
-                    toolsAction.ActualWidth >= 44 && consoleAction.ActualWidth >= 44,
-                    role + $" exposes both actions above the fold at {size.Width}×{size.Height}" +
-                    $" (Tools {toolsAction.Visibility} {toolsAction.TranslatePoint(new Point(), root)} {toolsAction.RenderSize};" +
-                    $" Console {consoleAction.Visibility} {consoleAction.TranslatePoint(new Point(), root)} {consoleAction.RenderSize})");
-                Check(TextInViewport(Part<TextBlock>(view, "VersionLineText"), size) &&
-                    TextInViewport(Part<TextBlock>(console, "VersionLineText"), size),
-                    role + " shows the two installed versions in the first viewport");
+                Check(WithinScrollViewport(toolsAction, scroll) && toolsAction.ActualWidth >= 44 && toolsAction.ActualHeight >= 44 &&
+                    WithinScrollViewport(Part<TextBlock>(view, "VersionLineText"), scroll),
+                    role + $" shows the installed Tools version and action in the first viewport at {size.Width}×{size.Height}");
+                if (administrator)
+                {
+                    Check(!IsShownInTree(banjianHero, root) && IsShownInTree(banjianName, root) &&
+                        IsShownInTree(banjianStatus, root) && banjian.ActualHeight < console.ActualHeight,
+                        "administrator keeps Banjian as a concise row");
+                }
+                else
+                {
+                    Check(IsShownInTree(banjianHero, root) && !IsShownInTree(banjianName, root) &&
+                        banjianHero.ProductName == "Banjian" && banjianHero.Icon is BitmapSource { PixelWidth: 256, PixelHeight: 256 } &&
+                        Math.Abs(banjianHero.ActualHeight - toolsHero.ActualHeight) <= 1 &&
+                        MatchingCardSize(banjian, tools) &&
+                        banjian.TranslatePoint(new Point(), tools).Y > tools.ActualHeight,
+                        $"classroom Banjian and Tools have matching cards with space between ({banjian.RenderSize} and {tools.RenderSize})");
+                    banjian.BringIntoView();
+                    root.UpdateLayout();
+                    Check(WithinScrollViewport(banjian, scroll) && WithinScrollViewport(banjianFeaturedStatus, scroll),
+                        $"classroom can scroll to the full Banjian card and its status at {size.Width}×{size.Height}");
+                    Shot(root, size, 144, output, "classroom-banjian");
+                    console.BringIntoView();
+                    root.UpdateLayout();
+                    Shot(root, size, 144, output, "classroom-console");
+                }
+                Check(WithinScrollViewport(consoleAction, scroll) && consoleAction.ActualWidth >= 44 && consoleAction.ActualHeight >= 44 &&
+                    WithinScrollViewport(Part<TextBlock>(console, "VersionLineText"), scroll),
+                    role + $" can reach the Console version and action at {size.Width}×{size.Height}");
                 var action = administrator ? consoleAction : toolsAction;
                 Check(action.Background is SolidColorBrush accent &&
                     accent.Color == (Color)ColorConverter.ConvertFromString(administrator ? "#1D4E7A" : "#17664C"),
                     role + " uses the recommended product's brand for the primary action");
             }
         }
-
-        bool TextInViewport(TextBlock line, Size size) =>
-            IsShownInTree(line, root) && line.TranslatePoint(new Point(0, line.ActualHeight), root).Y <= size.Height + 1;
 
         void ToggleRole(string name)
         {

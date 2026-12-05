@@ -13,6 +13,8 @@ namespace NPDownloader.App
         public static readonly DependencyProperty SurfaceBrushProperty = Register<Brush>(nameof(SurfaceBrush), Brushes.Transparent);
         public static readonly DependencyProperty FacetBrushProperty = Register<Brush>(nameof(FacetBrush), Brushes.Transparent);
         public static readonly DependencyProperty LightBrushProperty = Register<Brush>(nameof(LightBrush), Brushes.White);
+        public static readonly DependencyProperty IconSurfaceBrushProperty = Register<Brush>(nameof(IconSurfaceBrush),
+            new SolidColorBrush(Color.FromArgb(206, 242, 248, 246)));
 
         public string ProductName { get => (string)GetValue(ProductNameProperty); set => SetValue(ProductNameProperty, value); }
         public string RoleText { get => (string)GetValue(RoleTextProperty); set => SetValue(RoleTextProperty, value); }
@@ -21,6 +23,8 @@ namespace NPDownloader.App
         public Brush SurfaceBrush { get => (Brush)GetValue(SurfaceBrushProperty); set => SetValue(SurfaceBrushProperty, value); }
         public Brush FacetBrush { get => (Brush)GetValue(FacetBrushProperty); set => SetValue(FacetBrushProperty, value); }
         public Brush LightBrush { get => (Brush)GetValue(LightBrushProperty); set => SetValue(LightBrushProperty, value); }
+
+        public Brush IconSurfaceBrush { get => (Brush)GetValue(IconSurfaceBrushProperty); set => SetValue(IconSurfaceBrushProperty, value); }
 
         public ProductFeatureHeader() => InitializeComponent();
 

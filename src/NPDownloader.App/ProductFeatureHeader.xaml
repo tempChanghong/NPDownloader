@@ -56,7 +56,7 @@
           <Border Width="88" Height="88" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="6"
                   Background="{Binding FacetBrush, ElementName=Hero}" Opacity="0.62" />
           <Border Width="88" Height="88" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="8"
-                  Background="#CEF2F8F6" Padding="12">
+                  Background="{Binding IconSurfaceBrush, ElementName=Hero}" Padding="12">
             <Image Source="{Binding Icon, ElementName=Hero}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
           </Border>
         </Grid>
