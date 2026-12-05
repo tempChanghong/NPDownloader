@@ -125,7 +125,9 @@ try {
     $null = [IO.Directory]::CreateDirectory($buildOutput)
     $variant = if ($combo) { '-offline' } else { '' }
     $setupName = "NPDownloader-$version-win-x64$variant-setup.exe"
-    $defines = @("/DPayloadRoot=$payload", "/DOutputRoot=$buildOutput", "/DSetupVersion=$version")
+    $defines = @("/DPayloadRoot=$payload", "/DOutputRoot=$buildOutput", "/DSetupVersion=$version",
+        "/DUpgradeUiHash=$($files['NPDownloader.exe'])", "/DUpgradeWorkerHash=$($files['NPDownloader.Worker.exe'])",
+        "/DUpgradeCoreHash=$($files['NPDownloader.Core.dll'])")
     if ($combo) { $defines += '/DOfflineCombo=1' }
     if ($ConsoleInstallerManifest) { $defines += '/DConsoleInstaller=1' }
     & $compiler.FullName '/Qp' @defines (Join-Path $repo 'installer/NPDownloader.iss')

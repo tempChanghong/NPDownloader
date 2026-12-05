@@ -68,22 +68,44 @@ function CheckPayload {
     }
 }
 
+function Compile-Setup([string]$Version) {
+    $source = Join-Path $fixture 'VersionFixture.cs'
+    [IO.File]::WriteAllText($source, @"
+[assembly: System.Reflection.AssemblyFileVersion("$Version")]
+internal static class VersionFixture { private static void Main() {} }
+"@)
+    $ui = Join-Path $payload 'NPDownloader.exe'
+    & (Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe') /nologo /target:winexe "/out:$ui" $source
+    if ($LASTEXITCODE -ne 0) { throw 'Could not compile the versioned inert executable.' }
+    $compilerArgs = @('/Qp', "/DPayloadRoot=$payload", "/DOutputRoot=$output", "/DSetupVersion=$Version",
+        "/DInstallerTestId=$id", "/DFixtureRoot=$fixture",
+        "/DUpgradeUiHash=$((Get-FileHash -LiteralPath $ui).Hash)",
+        "/DUpgradeWorkerHash=$((Get-FileHash -LiteralPath (Join-Path $payload 'NPDownloader.Worker.exe')).Hash)",
+        "/DUpgradeCoreHash=$((Get-FileHash -LiteralPath (Join-Path $payload 'NPDownloader.Core.dll')).Hash)",
+        (Join-Path $repo 'installer/NPDownloader.iss'))
+    & $IsccPath @compilerArgs | Out-Host
+    Check "inert installer $Version compiled" ($LASTEXITCODE -eq 0)
+    $setupPath = Join-Path $output "NPDownloader-$Version-win-x64-setup.exe"
+    Check "compiled installer $Version exists" ([IO.File]::Exists($setupPath))
+    $setupPath
+}
+
 try {
     foreach ($folder in @($payload,$output,$outside)) { $null = [IO.Directory]::CreateDirectory($folder) }
-    $hashes = @{}
     foreach ($name in $names) {
         $file = Join-Path $payload $name
         [IO.File]::WriteAllText($file, "INERT FIXTURE $id - $name")
-        $hashes[$name] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
     }
     $sentinel = Join-Path $outside 'preserve.txt'
     [IO.File]::WriteAllText($sentinel, 'outside sentinel')
-    $compilerArgs = @('/Qp', "/DPayloadRoot=$payload", "/DOutputRoot=$output", '/DSetupVersion=1.2.3.4',
-        "/DInstallerTestId=$id", "/DFixtureRoot=$fixture", (Join-Path $repo 'installer/NPDownloader.iss'))
-    & $IsccPath @compilerArgs
-    Check 'inert installer compiled' ($LASTEXITCODE -eq 0)
-    $setup = Join-Path $output 'NPDownloader-1.2.3.4-win-x64-setup.exe'
-    Check 'compiled installer exists' ([IO.File]::Exists($setup))
+    $setup = Compile-Setup '1.2.3.4'
+    $hashes = @{}
+    foreach ($name in $names) { $hashes[$name] = (Get-FileHash -LiteralPath (Join-Path $payload $name)).Hash }
+    $binaries = @('NPDownloader.exe', 'NPDownloader.Worker.exe', 'NPDownloader.Core.dll')
+    foreach ($name in $binaries | Where-Object { $_ -ne 'NPDownloader.exe' }) {
+        [IO.File]::AppendAllText((Join-Path $payload $name), ' version two')
+    }
+    $newSetup = Compile-Setup '1.2.4.0'
     if (!$RunInIsolatedWindows) {
         $result.status = 'COMPILED'
         return
@@ -159,8 +181,25 @@ try {
     Check 'start-menu link resolves to the installed downloader' ((Test-Path -LiteralPath $shortcut) -and
         (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath -eq (Join-Path $installed 'NPDownloader.exe'))
 
-    Execute $setup 'repeat-setup' 7 $installed '已有 NPDownloader 卸载登记'
+    Execute $setup 'repeat-setup' 7 $installed '请使用高于目前已安装版本'
     CheckPayload
+    $configuration = Join-Path $installed 'NPDownloader.exe.config'
+    [IO.File]::WriteAllText($configuration, 'preserve existing configuration')
+    $untracked = Join-Path $installed 'user-file.txt'
+    [IO.File]::WriteAllText($untracked, 'preserve untracked user file')
+    Set-ItemProperty -LiteralPath $registry -Name InstallLocation -Value $outside
+    Execute $newSetup 'mismatched-registration' 7 $installed '无法核对原安装'
+    Set-ItemProperty -LiteralPath $registry -Name InstallLocation -Value "$installed\"
+    Execute $newSetup 'upgrade-in-place' 0 $installed
+    foreach ($name in $binaries) {
+        Check "updated binary $name" ((Get-FileHash -LiteralPath (Join-Path $installed $name)).Hash -eq
+            (Get-FileHash -LiteralPath (Join-Path $payload $name)).Hash)
+    }
+    Check 'upgrade updated registration and reused its uninstaller' ((Get-ItemProperty -LiteralPath $registry).DisplayVersion -eq '1.2.4.0' -and
+        @(Get-ChildItem -LiteralPath $installed -Filter 'unins*.exe').Count -eq 1)
+    Check 'upgrade preserved existing configuration and untracked files' ([IO.File]::ReadAllText($configuration) -eq 'preserve existing configuration' -and
+        [IO.File]::ReadAllText($untracked) -eq 'preserve untracked user file')
+    Execute $setup 'downgrade' 7 $installed '请使用高于目前已安装版本'
     $uninstaller = Join-Path $installed 'unins000.exe'
     $null = [IO.Directory]::CreateDirectory($managed)
     [IO.File]::WriteAllText($journal, 'uninstall must preserve this transaction')
@@ -169,8 +208,6 @@ try {
     [IO.File]::Delete($journal)
     [IO.File]::WriteAllText((Join-Path $managed 'test-state.txt'), 'preserve private state')
     [IO.File]::WriteAllText($lockPath, 'completed worker lock file')
-    $untracked = Join-Path $installed 'user-file.txt'
-    [IO.File]::WriteAllText($untracked, 'preserve untracked user file')
     Execute $uninstaller 'uninstall' 0
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     while ((Test-Path -LiteralPath $registry) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }

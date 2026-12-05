@@ -37,7 +37,7 @@ VersionInfoDescription=NPDownloader 原位升级
 VersionInfoProductName=NPDownloader.SelfUpgrade.WinX64.Handoff1
 ShowLanguageDialog=no
 #else
-VersionInfoDescription=NPDownloader 首次安装
+VersionInfoDescription=NPDownloader 安装与升级
 ShowLanguageDialog=yes
 #endif
 DefaultDirName={#InstallPath}
@@ -102,15 +102,15 @@ chinesesimplified.WorkerLockBusy=无法取得升级事务锁。请等待现有�
 english.WorkerLockBusy=The update lock is unavailable. Wait for any existing update to finish before trying again.
 chinesesimplified.ActiveUpdate=本机还有未完成的升级。请先使用现有 NPDownloader 完成恢复，再重试。
 english.ActiveUpdate=This computer has an unfinished update. Use the existing NPDownloader to complete recovery before trying again.
-chinesesimplified.AlreadyRegistered=本机已有 NPDownloader 卸载登记。确认无需恢复后，请在 Windows 的已安装应用中核对，再使用现有卸载入口。
-english.AlreadyRegistered=NPDownloader already has an uninstall entry. When recovery is complete, check Windows Installed Apps and use the existing uninstaller if needed.
+#ifndef DownloaderUpgrade
+#include "NPDownloaderUpgradeMessages.iss"
+#endif
 chinesesimplified.RegistrationUnavailable=无法取得 Windows 卸载登记所需权限。本次安装尚未复制文件，请联系管理员核对安装权限。
 english.RegistrationUnavailable=Windows did not grant access to create the uninstall entry. Setup has not copied any files. Ask your administrator to check the installation permissions.
 chinesesimplified.ExistingFolder=安装位置已存在同名目录。本次将保留其中的文件，请先核对原来的部署方式。
 english.ExistingFolder=A folder already exists at the installation path. Setup will preserve its files. Check how it was originally deployed.
 
 [Files]
-#ifdef DownloaderUpgrade
 #ifndef InstallerTestId
 Source: "{#PayloadRoot}\NPDownloader.Core.dll"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#PayloadRoot}\NPDownloader.Worker.exe"; DestDir: "{tmp}"; Flags: dontcopy
@@ -118,12 +118,9 @@ Source: "{#PayloadRoot}\NPDownloader.Worker.exe"; DestDir: "{tmp}"; Flags: dontc
 Source: "{#PayloadRoot}\NPDownloader.Core.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadRoot}\NPDownloader.Worker.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadRoot}\NPDownloader.exe"; DestDir: "{app}"; Flags: ignoreversion
-#else
-Source: "{#PayloadRoot}\NPDownloader.Core.dll"; DestDir: "{app}"; Flags: onlyifdoesntexist
+#ifndef DownloaderUpgrade
 Source: "{#PayloadRoot}\NPDownloader.Worker.exe.config"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "{#PayloadRoot}\NPDownloader.exe.config"; DestDir: "{app}"; Flags: onlyifdoesntexist
-Source: "{#PayloadRoot}\NPDownloader.Worker.exe"; DestDir: "{app}"; Flags: onlyifdoesntexist
-Source: "{#PayloadRoot}\NPDownloader.exe"; DestDir: "{app}"; Flags: onlyifdoesntexist
 #endif
 
 #ifdef OfflineCombo
@@ -168,6 +165,7 @@ const
 
 var
   WorkerLock: THandle;
+  UpdatingInstalledCopy: Boolean;
 
 function NativeAttributes(const Name: String): Cardinal;
   external 'GetFileAttributesW@kernel32.dll stdcall';
@@ -180,10 +178,8 @@ function OpenRegistrationKey(Key: THandle; const SubKey: String; Options, Access
   external 'RegOpenKeyExW@advapi32.dll stdcall';
 function CloseRegistrationKey(Key: THandle): Longint;
   external 'RegCloseKey@advapi32.dll stdcall';
-#ifdef DownloaderUpgrade
 function FlushRegistryKey(Key: THandle): Longint;
   external 'RegFlushKey@advapi32.dll stdcall';
-#endif
 
 function SafePath(Path: String; WantDirectory: Boolean; var Exists: Boolean): Boolean;
 var Attributes: Cardinal;
@@ -240,7 +236,6 @@ begin
   end;
 end;
 
-#ifdef DownloaderUpgrade
 function PrepareUpgradeStateRoot(const Root: String): Boolean;
 var Code: Integer;
 begin
@@ -255,7 +250,6 @@ begin
 end;
 
 #include "NPDownloaderUpgrade.iss"
-#endif
 
 function StateProblem(Installing: Boolean): String;
 var Root, Journal, LockPath: String;
@@ -264,16 +258,12 @@ begin
   Result := CustomMessage('StateUnknown');
   Root := ExpandConstant('{#StatePath}');
   if not SafeParents(Root) then Exit;
-#ifdef DownloaderUpgrade
-  if Installing and (WorkerLock = 0) and not PrepareUpgradeStateRoot(Root) then Exit;
-#endif
+  if Installing and UpdatingInstalledCopy and (WorkerLock = 0) and not PrepareUpgradeStateRoot(Root) then Exit;
   LockPath := Root + '\worker.lock';
   if not SafePath(LockPath, False, Exists) then Exit;
-#ifdef DownloaderUpgrade
-  if Installing and (WorkerLock = 0) then begin
+  if Installing and UpdatingInstalledCopy and (WorkerLock = 0) then begin
     WorkerLock := OpenWorkerLock('\\?\' + LockPath, ReadAccess or WriteAccess, 0, 0, OpenAlways, NormalAttribute, 0);
   end else
-#endif
   if Exists and (WorkerLock = 0) then
     WorkerLock := OpenWorkerLock('\\?\' + LockPath, ReadAccess, 0, 0, OpenExisting, NormalAttribute, 0);
   if WorkerLock = THandle(-1) then begin
@@ -317,6 +307,9 @@ end;
 function Preflight(Installing: Boolean): String;
 var Actual, Expected: String;
     Exists: Boolean;
+    PayloadPath: String;
+    I: Integer;
+    PackageFiles: TArrayOfString;
 begin
   Actual := RemoveBackslashUnlessRoot(PathNormalizeSlashes(ExpandConstant('{app}')));
   Expected := ExpandConstant('{#InstallPath}');
@@ -324,21 +317,35 @@ begin
   if CompareText(Actual, Expected) <> 0 then Exit;
   Result := CustomMessage('UnsafeDirectory');
   if not SafeParents(Expected) or not SafePath(Expected, True, Exists) then Exit;
-#ifdef DownloaderUpgrade
   if Installing then begin
-    Result := UpgradeProblem;
-    if Result <> '' then Exit;
-  end;
+    UpdatingInstalledCopy := RegKeyExists(RegistrationRoot, UninstallKey);
+#ifdef DownloaderUpgrade
+    UpdatingInstalledCopy := True;
 #endif
+    if UpdatingInstalledCopy then begin
+      Result := UpgradeProblem;
+      if Result <> '' then Exit;
+#ifdef OfflineCombo
+      Result := CustomMessage('UnsafeDirectory');
+      PayloadPath := Expected + '\bundled';
+      if not SafePath(PayloadPath, True, Exists) then Exit;
+      PackageFiles := ['NPEduTools.npupdate.zip', 'NPEduConsole.zip', 'tools-release.json', 'console-release.json'
+#ifdef ConsoleInstaller
+        , 'NPEduConsole-setup.exe', 'console-installer.json', 'console-installer.json.sig'
+#endif
+        ];
+      for I := 0 to GetArrayLength(PackageFiles) - 1 do
+        if not SafePath(PayloadPath + '\' + PackageFiles[I], False, Exists) then Exit;
+#endif
+    end;
+  end;
   Result := ProcessProblem;
   if Result <> '' then Exit;
   Result := StateProblem(Installing);
   if Result <> '' then Exit;
 #ifndef DownloaderUpgrade
-  if Installing then begin
-    if RegKeyExists(RegistrationRoot, UninstallKey) then
-      Result := CustomMessage('AlreadyRegistered')
-    else if Exists then
+  if Installing and not UpdatingInstalledCopy then begin
+    if Exists then
       Result := CustomMessage('ExistingFolder')
     else if not CanCreateRegistration then
       Result := CustomMessage('RegistrationUnavailable');
@@ -376,13 +383,9 @@ begin
 #endif
       RaiseException(Problem);
     end;
-#ifdef DownloaderUpgrade
-    BeginUpgrade;
-#endif
+    if UpdatingInstalledCopy then BeginUpgrade;
   end;
-#ifdef DownloaderUpgrade
-  if CurStep = ssPostInstall then VerifyFinishedUpgrade;
-#endif
+  if (CurStep = ssPostInstall) and UpdatingInstalledCopy then VerifyFinishedUpgrade;
 end;
 
 function InitializeUninstall: Boolean;
@@ -403,9 +406,7 @@ begin
     Problem := Preflight(False);
     if Problem <> '' then RaiseException(Problem);
   end;
-#ifdef DownloaderUpgrade
   if CurUninstallStep = usPostUninstall then ClearUpgradeRecordAfterUninstall;
-#endif
 end;
 
 procedure DeinitializeSetup;

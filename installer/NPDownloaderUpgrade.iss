@@ -71,7 +71,8 @@ begin
   Uninstaller := RemoveQuotes(Uninstaller);
   if not SameText(ExtractFileDir(Uninstaller), Root) or
       not WildcardMatch(ExtractFileName(Uninstaller), 'unins???.exe') or
-      not SafePath(Uninstaller, False, Exists) or not Exists then Exit;
+      not SafePath(Uninstaller, False, Exists) or not Exists or
+      not SafePath(ChangeFileExt(Uninstaller, '.dat'), False, Exists) or not Exists then Exit;
   Result := RegQueryStringValue(RegistrationRoot, UninstallKey, 'DisplayVersion', Version) and
     VersionValid(Version, Packed);
 end;
@@ -196,10 +197,14 @@ end;
 
 function InitializeSetup: Boolean;
 begin
+#ifdef DownloaderUpgrade
   Result := ReadHandoff and ReviewOrPrepareUpgrade;
   if HandoffKey = '' then Exit;
   if Result then Result := WaitForHandoff;
   if not Result then MarkHandoff('ABORTED');
+#else
+  Result := ReviewOrPrepareUpgrade;
+#endif
 end;
 
 function UpgradeProblem: String;
