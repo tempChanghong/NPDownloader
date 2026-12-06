@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>1.0.1.4</Version>
-    <InformationalVersion>RC A</InformationalVersion>
+    <Version>1.0.1.5</Version>
+    <InformationalVersion>RC B</InformationalVersion>
   </PropertyGroup>
 </Project>
