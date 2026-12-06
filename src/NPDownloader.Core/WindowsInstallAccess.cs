@@ -19,6 +19,18 @@ namespace NPDownloader.Core
                 Protected(file.GetAccessControl(), true) && IsProtectedDirectory(file.DirectoryName);
         }
 
+        // Callers that already verified the ancestor chain (for example a private test root)
+        // can still verify that an individual file or directory itself is administrator-only.
+        internal static bool IsProtectedLeaf(string path, bool directory)
+        {
+            FileSystemInfo info = directory ? new DirectoryInfo(path) : new FileInfo(path);
+            if (!info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            FileSystemSecurity security = directory
+                ? (FileSystemSecurity)((DirectoryInfo)info).GetAccessControl()
+                : (FileSystemSecurity)((FileInfo)info).GetAccessControl();
+            return Protected(security, true);
+        }
+
         public static bool IsProtectedDirectory(string path)
         {
             bool first = true;

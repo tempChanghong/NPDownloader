@@ -172,6 +172,23 @@ namespace NPDownloader.Core
                 throw new UpdateException("BANJIAN_PACKAGE_INVALID");
         }
 
+        internal static string CreateInstallArguments(BanjianMachineState before, string root, string logPath,
+            string? schoolPreset)
+        {
+            string arguments = SetupFlags;
+            if (before.State == "INSTALLED")
+            {
+                // Updates and reinstalls keep the registered directory and must never rewrite the
+                // machine-wide preset behind the user's back.
+                arguments += " /DIR=\"" + root + "\"";
+            }
+            else if (before.State == "NOT_INSTALLED" && !string.IsNullOrEmpty(schoolPreset))
+            {
+                arguments += " /NPSCHOOLACCESS=" + schoolPreset;
+            }
+            return arguments + " /LOG=\"" + logPath + "\"";
+        }
+
         public int? Install(string path, BanjianMachineState before, string logPath)
         {
             var current = Inspect();
@@ -179,8 +196,8 @@ namespace NPDownloader.Core
                 throw new UpdateException("BANJIAN_INSTALLATION_CHANGED");
             using var registry = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
             string root = InstallRoot(registry);
-            string arguments = SetupFlags + (before.State == "INSTALLED" ? " /DIR=\"" + root + "\"" : "") +
-                " /LOG=\"" + logPath + "\"";
+            string arguments = CreateInstallArguments(before, root, logPath,
+                before.State == "NOT_INSTALLED" ? SchoolAccessPreset.PendingHttpsInstallerEnvelope() : null);
             using var setup = Process.Start(new ProcessStartInfo(path, arguments)
             {
                 UseShellExecute = true,
@@ -188,6 +205,44 @@ namespace NPDownloader.Core
                 WorkingDirectory = Environment.SystemDirectory
             }) ?? throw new UpdateException("BANJIAN_LAUNCH_UNCONFIRMED");
             return setup.WaitForExit(180000) ? setup.ExitCode : null;
+        }
+
+        internal static bool HasInstalledBanjian()
+        {
+            try { return new WindowsBanjianInstallPlatform().Inspect().State == "INSTALLED"; }
+            catch (Exception error) when (WindowsLocalSoftware.IsMachineError(error)) { return false; }
+        }
+
+        internal static bool InstalledBanjianSupportsProvisioning()
+        {
+            try
+            {
+                using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var key = hive.OpenSubKey(@"Software\Banjian\Installer");
+                return key?.GetValue("SchoolAccessProvisioningVersion") is 1 && HasInstalledBanjian();
+            }
+            catch (Exception error) when (WindowsLocalSoftware.IsMachineError(error)) { return false; }
+        }
+
+        internal static void DeliverBanjianSchoolAccess(string envelope)
+        {
+            if (string.IsNullOrWhiteSpace(envelope)) throw new IOException("Banjian 设备级预设为空。");
+            using var registry = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            string root = InstallRoot(registry);
+            string executable = FileSafety.Member(root, AppExe);
+            if (!InstalledBanjianSupportsProvisioning() || !WindowsInstallAccess.IsProtectedFile(executable))
+                throw new UpdateException("UNSAFE_LOCATION");
+            using var directory = new WindowsFileLease(root);
+            using var file = WindowsFileLease.ProtectFile(executable);
+            using var application = Process.Start(new ProcessStartInfo(executable,
+                "--provision-school-access " + envelope)
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                WorkingDirectory = Environment.SystemDirectory
+            }) ?? throw new UpdateException("BANJIAN_LAUNCH_UNCONFIRMED");
+            application.WaitForExit();
+            if (application.ExitCode != 0) throw new IOException("Banjian 设备级预设未交付。");
         }
 
         public void Open(BanjianMachineState installed)
