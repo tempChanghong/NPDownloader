@@ -243,7 +243,7 @@ namespace NPDownloader.Core
             throw new UpdateException(status is 404 or 410 ? "RELEASE_UNAVAILABLE" : "PUBLISHER_UNAVAILABLE");
         }
 
-        private static ConsoleReleaseInfo ParseManifest(byte[] data)
+        internal static ConsoleReleaseInfo ParseManifest(byte[] data)
         {
             Dictionary<string, object>? fields;
             try

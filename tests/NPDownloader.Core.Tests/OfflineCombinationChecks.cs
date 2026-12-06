@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -153,6 +155,165 @@ internal static partial class Program
     {
         public LocalSoftwareSnapshot Snapshot;
         public void Report(LocalSoftwareSnapshot snapshot) => Snapshot = snapshot;
+    }
+
+    private static async Task VerifyOfflineBundleCommitAsync(string home, RSA signingKey, Release old, Release next)
+    {
+        string root = Path.Combine(home, "offline-commit");
+        Directory.CreateDirectory(root);
+        var json = new JavaScriptSerializer();
+        string publisher = signingKey.ToXmlString(false);
+
+        string Stage(string name, Release tools, string consoleVersion, string consoleFileVersion,
+            byte[] consoleZip, byte[] consoleSetup)
+        {
+            string directory = Path.Combine(root, name);
+            Directory.CreateDirectory(directory);
+            byte[] archive = Bundle(tools);
+            File.WriteAllBytes(Path.Combine(directory, OfflineToolsRelease.ArchiveName), archive);
+            File.WriteAllText(Path.Combine(directory, OfflineToolsRelease.ManifestName), json.Serialize(new
+            {
+                schemaVersion = 1, version = tools.Version, sha256 = Hash(archive), sizeBytes = archive.Length
+            }));
+            File.WriteAllBytes(Path.Combine(directory, ConsoleDownloadService.BuiltInArchiveName), consoleZip);
+            File.WriteAllText(Path.Combine(directory, ConsoleDownloadService.ManifestName), json.Serialize(new
+            {
+                schemaVersion = 1, platform = "win-x64", version = consoleVersion,
+                fileName = $"NPEduConsole-{consoleVersion}-win-x64.zip",
+                sizeBytes = consoleZip.Length, sha256 = Hash(consoleZip)
+            }));
+            var installer = Utf8.GetBytes(json.Serialize(new
+            {
+                schemaVersion = 1, product = "NPEduConsole", kind = "inno-setup", platform = "win-x64",
+                version = consoleVersion, fileVersion = consoleFileVersion,
+                fileName = $"NPEduConsole-{consoleVersion}-win-x64-setup.exe",
+                sizeBytes = consoleSetup.Length, sha256 = Hash(consoleSetup), appSha256 = Hash(consoleZip)
+            }));
+            File.WriteAllBytes(Path.Combine(directory, ConsoleInstallService.BuiltInExe), consoleSetup);
+            File.WriteAllBytes(Path.Combine(directory, ConsoleInstallService.ManifestName), installer);
+            File.WriteAllBytes(Path.Combine(directory, ConsoleInstallService.SignatureName),
+                signingKey.SignData(installer, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+            return directory;
+        }
+
+        void Copy(string from, string to)
+        {
+            Directory.CreateDirectory(to);
+            foreach (string file in Directory.GetFiles(from))
+                File.Copy(file, Path.Combine(to, Path.GetFileName(file)), overwrite: true);
+        }
+
+        Dictionary<string, string> Digest(string directory) => Directory.GetFiles(directory)
+            .ToDictionary(file => Path.GetFileName(file), FileDigest, StringComparer.OrdinalIgnoreCase);
+
+        bool Same(Dictionary<string, string> left, Dictionary<string, string> right) =>
+            left.Count == right.Count &&
+            left.All(pair => right.TryGetValue(pair.Key, out var hash) && hash == pair.Value);
+
+        void CheckLive(Dictionary<string, string> expected, string label)
+        {
+            Check(Same(expected, Digest(Path.Combine(root, "bundled"))), label);
+        }
+
+        byte[] consoleZipV2 = Utf8.GetBytes("offline Console ZIP v2 with different bytes");
+        string v1 = Stage("v1", old, "0.1.14", "0.1.14.65535", Utf8.GetBytes("offline Console ZIP v1"),
+            Utf8.GetBytes("signed Console setup v1"));
+        string v2 = Stage("v2", next, "0.1.15", "0.1.15.65535", consoleZipV2,
+            Utf8.GetBytes("signed Console setup v2"));
+        var v1Digest = Digest(v1);
+        var v2Digest = Digest(v2);
+        string live = Path.Combine(root, "bundled");
+        Copy(v1, live);
+        var committer = new OfflineBundleCommitter(publisher);
+
+        // A tampered package must be rejected before the live bundle is touched.
+        string bad = Path.Combine(root, "bad");
+        Copy(v2, bad);
+        string badZip = Path.Combine(bad, ConsoleDownloadService.BuiltInArchiveName);
+        byte[] altered = File.ReadAllBytes(badZip);
+        altered[0] ^= 1;
+        File.WriteAllBytes(badZip, altered);
+        Reject(() => committer.Commit(bad, live), "tampered Console ZIP was committed");
+        CheckLive(v1Digest, "a rejected offline bundle changed the live bundled directory");
+
+        // A signed installer from another Console release is a mixed set, not a valid upgrade.
+        Directory.Delete(bad, true);
+        Copy(v2, bad);
+        foreach (string name in new[] { ConsoleInstallService.BuiltInExe, ConsoleInstallService.ManifestName,
+            ConsoleInstallService.SignatureName })
+            File.Copy(Path.Combine(v1, name), Path.Combine(bad, name), overwrite: true);
+        Reject(() => committer.Commit(bad, live), "mixed Console installer version was committed");
+        CheckLive(v1Digest, "a mixed Console installer changed the live bundled directory");
+
+        // A manifest that does not describe the bundled archive is likewise rejected.
+        Directory.Delete(bad, true);
+        Copy(v2, bad);
+        File.Copy(Path.Combine(v1, OfflineToolsRelease.ManifestName),
+            Path.Combine(bad, OfflineToolsRelease.ManifestName), overwrite: true);
+        Reject(() => committer.Commit(bad, live), "mismatched Tools manifest was committed");
+        CheckLive(v1Digest, "a mismatched Tools manifest changed the live bundled directory");
+
+        // A retry after an interrupted swap tolerates stale next/prev directories and converges to v2.
+        string interrupted = Path.Combine(root, "interrupted");
+        string interruptedLive = Path.Combine(interrupted, "bundled");
+        string interruptedNext = Path.Combine(interrupted, "bundled.next");
+        string interruptedPrev = Path.Combine(interrupted, "bundled.prev");
+        Copy(v1, interruptedLive);
+        Copy(v1, interruptedPrev);
+        File.WriteAllText(Path.Combine(interruptedPrev, "stale-leftover.bin"), "interrupted upgrade");
+        Copy(v2, interruptedNext);
+        var resumed = committer.Commit(interruptedNext, interruptedLive);
+        Check(resumed.Succeeded && resumed.ToolsVersion == New && resumed.ConsoleVersion == "0.1.15" &&
+            !Directory.Exists(interruptedNext) && !Directory.Exists(interruptedPrev) &&
+            Same(v2Digest, Digest(interruptedLive)),
+            "retry after an interrupted bundle upgrade did not converge to coherent v2");
+
+        // A v2 build without the optional Console installer must also remove v1's old trio.
+        string lite = Path.Combine(root, "lite");
+        Copy(v2, lite);
+        foreach (string name in new[] { ConsoleInstallService.BuiltInExe, ConsoleInstallService.ManifestName,
+            ConsoleInstallService.SignatureName })
+            File.Delete(Path.Combine(lite, name));
+        var liteDigest = Digest(lite);
+        string liteLive = Path.Combine(root, "lite-bundled");
+        Copy(v1, liteLive);
+        var liteCommit = committer.Commit(lite, liteLive);
+        Check(liteCommit.Succeeded && Same(liteDigest, Digest(liteLive)) &&
+            !File.Exists(Path.Combine(liteLive, ConsoleInstallService.ManifestName)) &&
+            !File.Exists(Path.Combine(liteLive, ConsoleInstallService.SignatureName)) &&
+            !File.Exists(Path.Combine(liteLive, ConsoleInstallService.BuiltInExe)),
+            "offline bundle upgrade retained old Console installer artifacts");
+
+        // Upgrade the existing v1 live directory in place; every member must become v2.
+        string staged = Path.Combine(root, "staged");
+        Copy(v2, staged);
+        var upgraded = committer.Commit(staged, live);
+        Check(upgraded.Succeeded && upgraded.ToolsVersion == New && upgraded.ConsoleVersion == "0.1.15" &&
+            !Directory.Exists(staged) && !Directory.Exists(live + ".prev") &&
+            Same(v2Digest, Digest(live)),
+            "offline bundle v1 -> v2 in-place upgrade did not atomically replace every member: " + upgraded.Message);
+
+        var tools = OfflineToolsRelease.Read(live) ?? throw new InvalidDataException("committed Tools metadata was unreadable");
+        Check(tools.Version == New &&
+            tools.Hash == FileDigest(Path.Combine(v2, OfflineToolsRelease.ArchiveName)),
+            "committed Tools archive is not the verified v2 archive");
+        var platform = new LocalPlatform(Path.Combine(home, "offline-commit-installation"), old, next);
+        HttpMessageHandler Offline() => throw new InvalidOperationException("committed offline readers opened a network transport");
+        var local = new LocalSoftwareService(null, publisher, Path.Combine(home, "offline-commit-cache"),
+            platform, Offline, live);
+        Check(local.BuiltInVersion == New, "LocalSoftwareService did not read committed Tools v2 offline");
+        var installed = await local.InstallBuiltInAsync(new Progress<int>(), CancellationToken.None);
+        Check(installed.Succeeded && platform.Installs == 1 &&
+            (await local.ReadAsync(CancellationToken.None)).InstalledVersion == New,
+            "committed Tools v2 did not install offline: " + installed.Message);
+
+        var console = new ConsoleDownloadService(null, Offline, live);
+        Check(console.BuiltInRelease?.Version == "0.1.15", "ConsoleDownloadService did not read committed Console v2 offline");
+        string exported = Path.Combine(home, "offline-commit-console.zip");
+        var saved = await console.SaveBuiltInAsync(exported, new Progress<int>(), CancellationToken.None);
+        Check(saved.Succeeded && FileDigest(exported) == Hash(consoleZipV2),
+            "committed Console v2 could not be exported offline: " + saved.Message);
+        Console.WriteLine("PASS verified coherent offline bundle commit, atomic v1 -> v2 swap, interrupted retry, and offline v2 reads.");
     }
 
     private static async Task<int> VerifyRealOfflinePayloadAsync(string bundled, string publicKeyFile, string scratch)

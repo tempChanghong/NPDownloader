@@ -35,6 +35,8 @@ namespace NPDownloader.Worker
         {
             if (args.Length > 0 && args[0] == "--launch-self-upgrade") return SelfUpgradeHandoff.Run(args);
             if (args.Length == 1 && args[0] == "--prepare-downloader-upgrade") return PrepareDownloaderUpgrade();
+            if (args.Length == 3 && args[0] == "--commit-offline-bundle")
+                return CommitOfflineBundle(args[1], args[2]);
             bool recovery = args.Length == 1 && args[0] == "--recover";
             try
             {
@@ -85,12 +87,34 @@ namespace NPDownloader.Worker
             }
         }
 
-        private static PackageVerifier Verifier()
+        private static string PublisherKey()
         {
             using (var key = Assembly.GetExecutingAssembly().GetManifestResourceStream("NPDownloader.Publisher.xml"))
             {
                 if (key == null) throw new UpdateException("UPDATER_UNCONFIGURED");
-                using (var reader = new StreamReader(key, Wire.Utf8)) return new PackageVerifier(reader.ReadToEnd());
+                using (var reader = new StreamReader(key, Wire.Utf8)) return reader.ReadToEnd();
+            }
+        }
+
+        private static PackageVerifier Verifier() => new PackageVerifier(PublisherKey());
+
+        private static int CommitOfflineBundle(string staged, string target)
+        {
+            try
+            {
+                var result = new OfflineBundleCommitter(PublisherKey()).Commit(staged, target);
+                if (!result.Succeeded)
+                {
+                    Console.Error.WriteLine(result.Message);
+                    return 1;
+                }
+                Console.Out.WriteLine(result.Message);
+                return 0;
+            }
+            catch (Exception error) when (!(error is OutOfMemoryException))
+            {
+                Console.Error.WriteLine(error is UpdateException known ? known.Code : error.Message);
+                return 1;
             }
         }
 

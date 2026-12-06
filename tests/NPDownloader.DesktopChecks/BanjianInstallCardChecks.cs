@@ -24,6 +24,7 @@ internal static partial class Program
         var primary = Part<Button>(card, "PrimaryButton");
         var actions = Part<WrapPanel>(card, "ActionPanel");
         var open = Part<Button>(card, "OpenButton");
+        var closeUnverified = Part<Button>(card, "CloseUnverifiedButton");
         var heading = Part<TextBlock>(card, "BanjianFeaturedStatus");
         var feedback = Part<TextBlock>(card, "FeedbackText");
         var latest = (BanjianSetupRelease)New(typeof(BanjianSetupRelease), "1.0.0-rc.2", new Version(1, 0, 0, 2),
@@ -78,6 +79,61 @@ internal static partial class Program
         Capture("banjian-pending-compact");
         Check(Part<TextBlock>(card, "BanjianProductStatus").Text == "待核对" && Equals(primary.Content, "核对本机"),
             "the compact administrator row exposes the same pending Banjian operation");
+
+        // An exited installer that did not land its files is shown as 未核实, keeps re-verify,
+        // offers an explicit closure action, and never offers a concurrent install.
+        var unverified = new BanjianInstallState("NOT_INSTALLED", null, null, null, true, true,
+            Path.Combine(output, "fixture-setup.log"));
+        Show(unverified, latest);
+        Check(heading.Text == "未核实" && Equals(primary.Content, "核对本机") && Visible(closeUnverified) &&
+            !Visible(open) && feedback.Text.Contains("未核实") &&
+            AutomationProperties.GetAutomationId(closeUnverified) == "BanjianCloseUnverified",
+            "an unverified exited Banjian attempt shows 未核实, re-verify and closure without offering install");
+        Check(!Equals(primary.Content, "下载安装 1.0.0-rc.2"), "an unverified attempt offered a concurrent installer");
+
+        string closeRoot = Path.Combine(output, "banjian-close-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(closeRoot);
+        string stageName = Guid.NewGuid().ToString("N");
+        string stage = Path.Combine(closeRoot, stageName);
+        Directory.CreateDirectory(stage);
+        string originalLog = Path.Combine(stage, "setup.log");
+        File.WriteAllText(originalLog, "card closure log\r\n");
+        File.WriteAllText(Path.Combine(stage, "Banjian-1.0.0-rc.1-win-x64-setup.exe"), "inert fixture installer");
+        File.WriteAllText(Path.Combine(closeRoot, "attempt.json"),
+            "{\"Folder\":\"" + stageName + "\",\"Version\":\"1.0.0-rc.1\",\"FileVersion\":\"1.0.0.1\"," +
+            "\"AppHash\":\"" + Digest + "\",\"DllHash\":\"" + Digest + "\"," +
+            "\"PriorVersion\":null,\"PriorFileVersion\":null,\"PriorAppHash\":null,\"PriorDllHash\":null," +
+            "\"BootIdentity\":null,\"NativeExit\":0}");
+        var closePlatform = new CardBanjianPlatform();
+        var closeService = new BanjianInstallService(
+            new Uri("https://banjian-fixture.example/banjian-installer.json"), null,
+            () => new System.Net.Http.HttpClientHandler(), closeRoot, closePlatform);
+        Set(card, "_service", closeService);
+        Show(new BanjianInstallState("NOT_INSTALLED", null, null, null, true, true, originalLog), latest);
+        Check(Visible(closeUnverified) && Equals(primary.Content, "核对本机") &&
+            !Visible(open) && feedback.Text.Contains("未核实"),
+            "the isolated unverified record keeps the closure action and re-verify");
+        var previousContext = SynchronizationContext.Current;
+        var queue = new BanjianProgressQueue();
+        SynchronizationContext.SetSynchronizationContext(queue);
+        try
+        {
+            Click(closeUnverified);
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while ((bool)Get(card, "_localActionRunning")!)
+            {
+                if (DateTime.UtcNow > deadline) throw new InvalidOperationException("Banjian card closure did not finish.");
+                queue.Take()();
+            }
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
+        Check(feedback.Text.Contains("已结束未核实记录") && feedback.Text.Contains("保留安装日志") &&
+            !Visible(closeUnverified) && !Visible(open) && Equals(primary.Content, "下载安装 1.0.0-rc.2"),
+            "closing the unverified record preserves the log and restores Install on the card");
+        string[] retainedLogs = Directory.GetFiles(closeRoot, "setup-*.log", SearchOption.AllDirectories);
+        Check(retainedLogs.Length == 1 && File.ReadAllText(retainedLogs[0]).Contains("card closure log") &&
+            !File.Exists(originalLog) && !Directory.Exists(stage),
+            "the card closure did not retain setup.log or remove the staged installer");
 
         CaptureMatchedFeaturedCards(output, installed, latest);
 
@@ -264,5 +320,17 @@ internal static partial class Program
 
         internal Action Take() => _posts.TryTake(out var action, 3000)
             ? action : throw new InvalidOperationException("Expected a Banjian install callback on the UI queue.");
+    }
+
+    private sealed class CardBanjianPlatform : IBanjianInstallPlatform
+    {
+        internal BanjianMachineState Machine = new("NOT_INSTALLED");
+        public BanjianMachineState Inspect() => Machine;
+        public bool IsSetupActive(string fileName) => false;
+        public string? ReadBootIdentity() => null;
+        public Task PrepareDownload(string path, Uri source) => Task.CompletedTask;
+        public void VerifyInstaller(string path, BanjianSetupRelease release) { }
+        public int? Install(string path, BanjianMachineState before, string logPath) => 0;
+        public void Open(BanjianMachineState installed) { }
     }
 }

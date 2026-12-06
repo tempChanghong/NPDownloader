@@ -164,6 +164,13 @@ namespace NPDownloader.App
             await RunLocalAsync(service.OpenInstalled);
         }
 
+        private async void CloseUnverifiedClicked(object sender, RoutedEventArgs e)
+        {
+            if (_disposed || _installCts is not null || _localActionRunning || _nativeInFlight ||
+                _service is not { } service || _installed?.Unverified != true) return;
+            await RunLocalAsync(service.CloseUnverifiedPending);
+        }
+
         private async Task RunLocalAsync(Func<BanjianInstallResult> action)
         {
             _readCts?.Cancel();
@@ -270,7 +277,9 @@ namespace NPDownloader.App
             var action = CurrentAction();
             bool installing = _installCts is not null;
             bool pending = _installed?.Pending == true;
-            BanjianProductStatus.Text = BanjianFeaturedStatus.Text = installing ? "正在处理" : pending ? "待核对" : action.Action switch
+            bool unverified = _installed?.Unverified == true;
+            BanjianProductStatus.Text = BanjianFeaturedStatus.Text = installing ? "正在处理" :
+                unverified ? "未核实" : pending ? "待核对" : action.Action switch
             {
                 CardAction.Open => "已安装",
                 CardAction.RefreshLocal => "待核对",
@@ -286,11 +295,14 @@ namespace NPDownloader.App
                 CardAction.Update => $"本机 {_installed!.Version}　·　云端 {action.Release!.Version}",
                 CardAction.Install => $"可下载 {action.Release!.Version}",
                 CardAction.RefreshLocal => "本机安装版本待核对",
+                _ when unverified => "本机安装版本未核实",
                 _ when _installed?.Version is { } version => $"本机 {version}",
                 _ => ""
             };
             VersionLineText.Visibility = Show(VersionLineText.Text.Length > 0);
-            StatusSummaryText.Text = pending ? "上次安装结果待核对。" : action.Action switch
+            StatusSummaryText.Text = unverified
+                ? "安装程序已退出，但本机未确认目标版本。请核对本机；如文件仍未更新，可关闭未核实记录，安装日志会保留。"
+                : pending ? "上次安装结果待核对。" : action.Action switch
             {
                 CardAction.Update => $"安装包 {SoftwareCenterView.FormatSize(action.Release!.SizeBytes)}。更新沿用现有安装位置。",
                 CardAction.Install => $"安装包 {SoftwareCenterView.FormatSize(action.Release!.SizeBytes)}。整机安装，需管理员授权。",
@@ -300,12 +312,15 @@ namespace NPDownloader.App
                 _ => ""
             };
             StatusSummaryText.Visibility = Show(StatusSummaryText.Text.Length > 0);
-            FeedbackText.Text = _feedback ?? (pending ? null : _installed?.Problem) ??
+            FeedbackText.Text = _feedback ?? (unverified ? _installed?.UnverifiedMessage :
+                pending ? null : _installed?.Problem) ??
                 (_readCts is null ? _listing?.Problem : null) ?? "";
             FeedbackText.Visibility = Show(FeedbackText.Text.Length > 0);
             PrimaryButton.Visibility = Show(!installing && action.Action != CardAction.None);
             OpenButton.Visibility = Show(!installing && action.Action == CardAction.Update);
             OpenButton.IsEnabled = !_localActionRunning;
+            CloseUnverifiedButton.Visibility = Show(!installing && unverified);
+            CloseUnverifiedButton.IsEnabled = !_localActionRunning && !_nativeInFlight && _installCts is null;
             PrimaryButton.Content = _localActionRunning && action.Action == CardAction.Inspect ? "正在核对…" : action.Text;
             PrimaryButton.IsEnabled = !_localActionRunning &&
                 (action.Action != CardAction.RefreshLocal || _readCts is null) &&

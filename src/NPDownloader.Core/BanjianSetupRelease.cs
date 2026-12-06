@@ -89,18 +89,30 @@ namespace NPDownloader.Core
         public int? Percent { get; } = percent;
     }
 
-    public sealed class BanjianInstallResult(string message, bool succeeded = false)
+    public sealed class BanjianInstallResult(string message, bool succeeded = false, bool pending = false,
+        bool unverified = false, string? setupLogPath = null)
     {
         public string Message { get; } = message;
         public bool Succeeded { get; } = succeeded;
+        public bool Pending { get; } = pending;
+        public bool Unverified { get; } = unverified;
+        public string? SetupLogPath { get; } = setupLogPath;
+        public bool CanCloseUnverified => Pending && Unverified;
     }
 
-    public sealed class BanjianInstallState(string state, string? version, Version? fileVersion, string? problem, bool pending)
+    public sealed class BanjianInstallState(string state, string? version, Version? fileVersion, string? problem, bool pending,
+        bool unverified = false, string? setupLogPath = null)
     {
         public string State { get; } = state;
         public string? Version { get; } = version;
         public Version? FileVersion { get; } = fileVersion;
         public string? Problem { get; } = problem;
         public bool Pending { get; } = pending;
+        public bool Unverified { get; } = unverified;
+        public string? SetupLogPath { get; } = setupLogPath;
+        public bool CanCloseUnverified => Pending && Unverified;
+        public string? UnverifiedMessage => Unverified
+            ? "未核实：安装程序已退出，但本机未确认目标版本。安装日志会保留。"
+            : null;
     }
 }
