@@ -150,6 +150,7 @@ internal static partial class Program
                 VerifyLocalUpdateAsync(home, key, old, next, foreign).GetAwaiter().GetResult();
                 VerifyRunningToolsUpgradeAsync(home, key, old, next).GetAwaiter().GetResult();
                 VerifySchoolAccessPreset(home);
+                VerifySchoolAccessDelivery(home);
                 Reject(() => verifier.Verify(foreign.Folder).Dispose(), "accepted foreign key");
                 using (var trusted = verifier.Verify(old.Folder))
                     Reject(() => File.OpenWrite(trusted.InstallerPath).Dispose(), "verified executable was mutable");

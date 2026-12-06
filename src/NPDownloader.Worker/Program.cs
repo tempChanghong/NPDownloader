@@ -33,6 +33,8 @@ namespace NPDownloader.Worker
 
         private static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--provision-school-access")
+                return SchoolAccessProvisioning.Run(args);
             if (args.Length > 0 && args[0] == "--launch-self-upgrade") return SelfUpgradeHandoff.Run(args);
             if (args.Length == 1 && args[0] == "--prepare-downloader-upgrade") return PrepareDownloaderUpgrade();
             if (args.Length == 3 && args[0] == "--commit-offline-bundle")

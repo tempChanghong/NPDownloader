@@ -76,6 +76,7 @@ namespace NPDownloader.Worker.Checks
                 using (var known = verifier.Verify(target)) Check(known.Version == Target, "Target identity mismatch");
                 CheckUnsafeArchive(root);
                 CheckWire();
+                CheckSchoolAccessProvisioning(root);
                 CheckDownload(root, verifier);
                 var outside = new Classroom(Path.Combine(root, "disallowed-install"));
                 Check(outside.RunSetup(Path.Combine(root, Legacy, "fixture.exe")) != 0 &&
@@ -203,6 +204,41 @@ namespace NPDownloader.Worker.Checks
             Check(!ReleaseSource.AllowedUrl(new Uri("http://localhost/pkg")) &&
                 !ReleaseSource.AllowedUrl(new Uri("https://user:password@example.invalid/pkg")), "Invalid package source accepted");
             Console.WriteLine("PASS invalid version and source refused.");
+        }
+
+        private static void CheckSchoolAccessProvisioning(string root)
+        {
+            string targetRoot = Directory.CreateDirectory(Path.Combine(root, "school-provisioning")).FullName;
+            var draft = SchoolAccessPreset.Create("https://provision.school.invalid:8443/", "预置学校", "PROV-1");
+            string envelope = SchoolAccessPreset.Encode(draft);
+            Check(SchoolAccessProvisioning.Run(new[] { "--provision-school-access", envelope }, targetRoot) == 2,
+                "Missing --targets was accepted");
+            Check(SchoolAccessProvisioning.Run(new[] { "--provision-school-access", envelope, "--targets", "" }, targetRoot) == 2,
+                "Empty --targets was accepted");
+            Check(SchoolAccessProvisioning.Run(new[] { "--provision-school-access", envelope, "--targets", "npedutools,other" },
+                targetRoot) == 2, "Unknown target was accepted");
+            Check(SchoolAccessProvisioning.Run(new[] { "--provision-school-access", "not base64!", "--targets", "npedutools" },
+                targetRoot) == 1, "Invalid envelope was accepted");
+            var http = SchoolAccessPreset.Create("http://provision.school.invalid/", "HTTP 预置学校", null);
+            Check(SchoolAccessProvisioning.Run(new[] { "--provision-school-access", SchoolAccessPreset.Encode(http),
+                "--targets", "banjian" }, targetRoot) == 4, "Banjian accepted an HTTP preset");
+            Check(!Directory.Exists(Path.Combine(targetRoot, "Banjian")), "Rejected Banjian HTTP wrote a directory");
+            Check(SchoolAccessProvisioning.Run(new[] { "--provision-school-access", envelope,
+                "--targets", "npedutools,banjian" }, targetRoot) == 0, "Combined provisioning failed");
+            string toolsPreset = Path.Combine(targetRoot, "NPEduTools", "Provisioning", "school-access-v1.json");
+            string banjianPreset = Path.Combine(targetRoot, "Banjian", "Provisioning", "school-access-v1.json");
+            Check(SchoolAccessPreset.Read(toolsPreset).SchoolCode == "PROV-1" &&
+                SchoolAccessPreset.Read(banjianPreset).SchoolCode == "PROV-1",
+                "Combined provisioning did not write canonical presets");
+            Check(Directory.GetFiles(Path.GetDirectoryName(toolsPreset)!, "*.tmp", SearchOption.TopDirectoryOnly).Length == 0 &&
+                Directory.GetFiles(Path.GetDirectoryName(banjianPreset)!, "*.tmp", SearchOption.TopDirectoryOnly).Length == 0,
+                "Combined provisioning retained a temporary file");
+
+            string toolsOnly = Directory.CreateDirectory(Path.Combine(root, "school-provisioning-tools")).FullName;
+            Check(SchoolAccessProvisioning.Run(new[] { "--provision-school-access", envelope, "--targets", "npedutools" },
+                toolsOnly) == 0 && !Directory.Exists(Path.Combine(toolsOnly, "Banjian")),
+                "Single-target provisioning wrote an unrequested directory");
+            Console.WriteLine("PASS worker device preset: strict targets, HTTPS-only Banjian, both products in one elevation.");
         }
 
         private sealed class Mirror : HttpMessageHandler

@@ -41,6 +41,7 @@ namespace NPDownloader.App
             if (_applyingPreset) return;
             string status = SchoolAccessPreset.ReadDeliveryStatus();
             SavedPresetStatus.Text = status;
+            SavedPresetStatus.ToolTip = status.Length > 0 ? status : null;
             SavedPresetStatus.Visibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -171,10 +172,12 @@ namespace NPDownloader.App
             try
             {
                 await Task.Run(() => SchoolAccessPreset.UseOnThisDevice(draft));
+                // The delivery status above is the authoritative result: it distinguishes an
+                // HTTP address that only NPEduTools can use from a genuinely delivered preset.
                 SetFeedback(null);
             }
             catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
-            { SetFeedback("已暂存，Windows 的设备级交付已取消。可稍后重试。", isError: false); }
+            { SetFeedback("已为当前 Windows 账号暂存。已取消 Windows 管理员授权，设备级预设未写入，可稍后重试。", isError: false); }
             catch (Exception ex)
             {
                 SetFeedback($"未能完成学校接入交付：{SanitizeError(ex)}", isError: true);
