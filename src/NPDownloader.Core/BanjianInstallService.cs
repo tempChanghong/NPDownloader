@@ -56,7 +56,24 @@ namespace NPDownloader.Core
             try
             {
                 var machine = _platform.Inspect();
-                return new(machine.State, machine.Version, machine.FileVersion, machine.Problem, pending);
+                bool unverified = false;
+                string? logPath = null;
+                if (pending && machine.State != "UNKNOWN")
+                {
+                    try
+                    {
+                        var attempt = ReadAttempt();
+                        // Never delete the journal from a read: the user explicitly re-verifies
+                        // or closes an exited-but-unconfirmed attempt.
+                        if (attempt is not null && !attempt.TargetMatches(machine) && ExitedWithoutLanding(attempt))
+                        {
+                            unverified = true;
+                            logPath = LogPath(attempt);
+                        }
+                    }
+                    catch (Exception error) when (Handled(error) || error is ArgumentException or InvalidOperationException) { }
+                }
+                return new(machine.State, machine.Version, machine.FileVersion, machine.Problem, pending, unverified, logPath);
             }
             catch (Exception error) when (Handled(error))
             { return new("UNKNOWN", null, null, WindowsBanjianInstallPlatform.UnknownHint, pending); }
@@ -193,11 +210,12 @@ namespace NPDownloader.Core
                 }
                 catch (Exception error) when (Handled(error)) { return PendingResult(); }
 
-                if (attempt.NativeExit is null) return PendingResult();
                 try
                 {
                     SaveAttempt(attempt);
                     progress.Report(new("CHECK"));
+                    // A lost native response still reconciles through IsSetupActive, the
+                    // closed setup.log and the boot identity before deciding it is pending.
                     return Reconcile(attempt);
                 }
                 catch (Exception error) when (Handled(error)) { return PendingResult(); }
@@ -244,13 +262,52 @@ namespace NPDownloader.Core
                 using var directories = new WindowsFileLease(root);
                 using var operation = OperationLock(root);
                 if (!HasPending()) return new("本机没有待核对的 Banjian 安装。");
-                var attempt = Journal().Deserialize<Attempt>(FileSafety.Utf8.GetString(FileSafety.Read(AttemptPath, 4096)));
-                if (attempt is null || !attempt.IsValid()) return PendingResult();
+                var attempt = ReadAttempt();
+                if (attempt is null) return PendingResult();
                 var result = Reconcile(attempt);
                 if (!HasPending()) RemoveStage(FileSafety.Member(root, attempt.Folder), attempt.FileName);
                 return result;
             }
-            catch (Exception error) when (Handled(error)) { return PendingResult(); }
+            catch (Exception error) when (Handled(error) || error is ArgumentException or InvalidOperationException)
+            { return PendingResult(); }
+        }
+
+        /// <summary>
+        /// Explicitly closes an exited attempt whose installer did not land the requested files.
+        /// The operation lock and a fresh native inspection prevent closing a still-running or
+        /// unreadable setup; the original setup.log is retained before the staging folder is removed.
+        /// </summary>
+        public BanjianInstallResult CloseUnverifiedPending()
+        {
+            try
+            {
+                if (!HasPending()) return new("本机没有待核对的 Banjian 安装。");
+                string root = PrepareRoot();
+                using var directories = new WindowsFileLease(root);
+                using var operation = OperationLock(root);
+                if (!HasPending()) return new("本机没有待核对的 Banjian 安装。");
+                var attempt = ReadAttempt();
+                if (attempt is null) return PendingResult();
+                if (_platform.IsSetupActive(attempt.FileName)) return PendingResult();
+                var actual = _platform.Inspect();
+                if (_platform.IsSetupActive(attempt.FileName) || actual.State == "UNKNOWN") return PendingResult();
+                if (attempt.TargetMatches(actual))
+                {
+                    File.Delete(AttemptPath);
+                    RemoveStage(FileSafety.Member(root, attempt.Folder), attempt.FileName);
+                    return new($"已核实安装 Banjian {attempt.Version}。", true);
+                }
+                if (!ExitedWithoutLanding(attempt)) return PendingResult();
+                string retained = RetainLog(root, attempt);
+                File.Delete(AttemptPath);
+                RemoveStage(FileSafety.Member(root, attempt.Folder), attempt.FileName);
+                string original = actual.Version is null ? "本机仍未安装。" : $"原版本仍为 {actual.Version}。";
+                string closed = retained.Length == 0 ? "已结束未核实记录，未找到安装日志。" : "已结束未核实记录，保留安装日志。";
+                return new(closed + original + (retained.Length == 0 ? "" : " 日志：" + retained),
+                    pending: false, unverified: false, setupLogPath: retained.Length == 0 ? null : retained);
+            }
+            catch (Exception error) when (Handled(error) || error is ArgumentException or InvalidOperationException)
+            { return PendingResult(); }
         }
 
         public BanjianInstallResult OpenInstalled()
@@ -271,17 +328,58 @@ namespace NPDownloader.Core
             if (_platform.IsSetupActive(attempt.FileName)) return PendingResult();
             var actual = _platform.Inspect();
             if (actual.State == "UNKNOWN" || _platform.IsSetupActive(attempt.FileName)) return PendingResult();
-            if (attempt.TargetMatches(actual) && attempt.NativeExit is null or 0)
+            if (attempt.TargetMatches(actual))
             {
                 File.Delete(AttemptPath);
                 return new($"已核实安装 Banjian {attempt.Version}。", true);
             }
-            if (attempt.NativeExit == 0 || !actual.SameInstallation(attempt.Original()) ||
-                attempt.NativeExit is null && !InstallerLogClosed(attempt) && !RebootedSince(attempt)) return PendingResult();
-            File.Delete(AttemptPath);
-            string original = actual.Version is null ? "本机仍未安装。" : $"原版本仍为 {actual.Version}。";
-            return new((attempt.NativeExit == 7 ? "安装准备未通过。请核对班笺是否仍在运行。" : "未核实目标版本安装成功。") + original);
+            // An exited installer that did not land the target is an unverified record, not a
+            // success and not a reason to silently discard the journal and setup.log.
+            if (ExitedWithoutLanding(attempt)) return UnverifiedResult(attempt);
+            return PendingResult();
         }
+
+        private bool ExitedWithoutLanding(Attempt attempt) =>
+            !_platform.IsSetupActive(attempt.FileName) &&
+            (attempt.NativeExit is not null || InstallerLogClosed(attempt) || RebootedSince(attempt));
+
+        private Attempt? ReadAttempt()
+        {
+            if (!HasPending()) return null;
+            var attempt = Journal().Deserialize<Attempt>(FileSafety.Utf8.GetString(FileSafety.Read(AttemptPath, 4096)));
+            return attempt is not null && attempt.IsValid() ? attempt : null;
+        }
+
+        private string LogPath(Attempt attempt) =>
+            FileSafety.Member(FileSafety.Member(_stateRoot, attempt.Folder), "setup.log");
+
+        private string RetainLog(string root, Attempt attempt)
+        {
+            string source = LogPath(attempt);
+            if (!File.Exists(source)) return "";
+            string logs = FileSafety.Member(root, "logs");
+            Directory.CreateDirectory(logs);
+            string retained = FileSafety.Member(logs, "setup-" + attempt.Folder + ".log");
+            string temporary = FileSafety.Member(logs, "setup-" + attempt.Folder + ".log.new");
+            try
+            {
+                using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 81920))
+                using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 81920))
+                {
+                    input.CopyTo(output);
+                    output.Flush(true);
+                }
+                if (File.Exists(retained)) File.Replace(temporary, retained, null);
+                else File.Move(temporary, retained);
+                return retained;
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        }
+
+        private BanjianInstallResult UnverifiedResult(Attempt attempt) =>
+            new("未核实：安装程序已退出，但本机未确认 Banjian " + attempt.Version +
+                "。请点「核对本机」；如文件仍未更新，可关闭未核实记录，安装日志会保留。",
+                pending: true, unverified: true, setupLogPath: LogPath(attempt));
 
         private bool RebootedSince(Attempt attempt) => attempt.BootIdentity is { } before &&
             _platform.ReadBootIdentity() is { } now && before != now;
@@ -293,9 +391,18 @@ namespace NPDownloader.Core
             try
             {
                 using var log = File.Open(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                log.Position = Math.Max(0, log.Length - 1024);
-                var tail = new byte[(int)(log.Length - log.Position)];
-                return log.Read(tail, 0, tail.Length) == tail.Length &&
+                long length = log.Length;
+                int count = (int)Math.Min(1024, length);
+                log.Position = length - count;
+                var tail = new byte[count];
+                int total = 0;
+                while (total < count)
+                {
+                    int read = log.Read(tail, total, count - total);
+                    if (read == 0) break;
+                    total += read;
+                }
+                return total == count &&
                     System.Text.Encoding.UTF8.GetString(tail).TrimEnd('\r', '\n').EndsWith("   Log closed.", StringComparison.Ordinal);
             }
             catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return false; }
@@ -330,7 +437,8 @@ namespace NPDownloader.Core
         }
 
         private static BanjianInstallResult PendingResult() =>
-            new("Banjian 安装结果待核对。请结束原安装或授权窗口，再点「核对本机」。若仍待核对，可重启后再查。");
+            new("Banjian 安装结果待核对。请结束原安装或授权窗口，再点「核对本机」。若仍待核对，可重启后再查。",
+                pending: true);
         private static bool Handled(Exception error) => WindowsLocalSoftware.IsMachineError(error) ||
             error is CryptographicException or HttpRequestException or OperationCanceledException;
 

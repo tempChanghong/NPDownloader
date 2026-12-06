@@ -494,6 +494,7 @@ internal static partial class Program
     private static Border ChoiceMark(RadioButton card) => (Border)card.Template.FindName("CheckBadge", card);
     private static void Call(object target, string method) => target.GetType().GetMethod(method, Private).Invoke(target, null);
     private static void Set(object target, string field, object value) => target.GetType().GetField(field, Private).SetValue(target, value);
+    private static object Get(object target, string field) => target.GetType().GetField(field, Private).GetValue(target);
     private static object New(Type type, params object[] args) =>
         Activator.CreateInstance(type, Private | BindingFlags.Public, null, args, null);
 

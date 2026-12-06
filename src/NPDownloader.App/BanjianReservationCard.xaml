@@ -103,6 +103,9 @@
             <Button x:Name="OpenButton" Style="{StaticResource BanjianAction}" Content="打开软件"
                     Margin="8,0,0,6" Visibility="Collapsed" Click="OpenClicked"
                     AutomationProperties.AutomationId="BanjianOpen" />
+            <Button x:Name="CloseUnverifiedButton" Style="{StaticResource BanjianAction}" Content="关闭未核实记录"
+                    Margin="8,0,0,6" Visibility="Collapsed" Click="CloseUnverifiedClicked"
+                    AutomationProperties.AutomationId="BanjianCloseUnverified" />
             <Button x:Name="PrimaryButton" Style="{StaticResource BanjianPrimaryAction}" Margin="8,0,0,6"
                     Visibility="Collapsed" Click="PrimaryClicked" AutomationProperties.AutomationId="BanjianPrimaryAction" />
           </WrapPanel>

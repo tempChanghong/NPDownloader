@@ -112,31 +112,111 @@ internal static partial class Program
         Check(reopened.InspectPending().Succeeded && !reopened.ReadLocal().Pending && lost.Platform.Launches == 1,
             "Banjian recovery did not settle the already installed package through read-only evidence");
 
-        var refused = NewCase("settled-native-failure");
+        var refused = NewCase("unverified-exited-log");
         refused.Platform.Machine = old;
         refused.Platform.Launch = (_, log) => { originalLog = log; return null; };
         Check(!(await Install(refused.Service, await Read(refused.Service))).Succeeded && refused.Service.ReadLocal().Pending,
             "an unknown Banjian failure was prematurely cleared");
         File.WriteAllText(originalLog!, "2026-12-05 21:42:54.276   Log closed.\r\n", Utf8);
-        Check(!refused.Service.InspectPending().Succeeded && !refused.Service.ReadLocal().Pending && refused.Platform.Launches == 1,
-            "closed original Inno log and unchanged files did not settle an interrupted refusal");
+        var refusedPending = refused.Service.InspectPending();
+        Check(!refusedPending.Succeeded && refusedPending.Pending && refusedPending.Unverified &&
+            refusedPending.Message.Contains("未核实") &&
+            refused.Service.ReadLocal() is { Pending: true, Unverified: true } &&
+            File.Exists(Path.Combine(refused.Path, "attempt.json")) && refused.Platform.Launches == 1,
+            "closed original Inno log and unchanged files did not expose an unverified exited attempt");
+        var refusedClose = refused.Service.CloseUnverifiedPending();
+        Check(!refusedClose.Succeeded && !refusedClose.Pending && !refusedClose.Unverified &&
+            refusedClose.Message.Contains("已结束未核实记录") && !string.IsNullOrEmpty(refusedClose.SetupLogPath) &&
+            File.Exists(refusedClose.SetupLogPath!) && File.ReadAllText(refusedClose.SetupLogPath!).Contains("Log closed") &&
+            !File.Exists(originalLog!) && !refused.Service.ReadLocal().Pending && refused.Platform.Launches == 1,
+            "closing an unverified attempt did not preserve setup.log and unlock the card");
 
         var rebooted = NewCase("new-windows-boot");
         rebooted.Platform.BootIdentity = "original-boot";
         rebooted.Platform.Launch = (_, _) => null;
         Check(!(await Install(rebooted.Service, await Read(rebooted.Service))).Succeeded, "interrupted boot fixture reported success");
-        Check(!rebooted.Service.InspectPending().Succeeded && rebooted.Service.ReadLocal().Pending,
+        Check(!rebooted.Service.InspectPending().Succeeded && rebooted.Service.ReadLocal().Pending &&
+            !rebooted.Service.ReadLocal().Unverified,
             "same-boot unknown UAC operation was cleared without evidence");
         rebooted.Platform.BootIdentity = "next-boot";
-        Check(!rebooted.Service.InspectPending().Succeeded && !rebooted.Service.ReadLocal().Pending && rebooted.Platform.Launches == 1,
-            "new Windows boot and unchanged machine did not clear the interrupted attempt");
+        var rebootPending = rebooted.Service.InspectPending();
+        Check(!rebootPending.Succeeded && rebootPending.Pending && rebootPending.Unverified &&
+            rebooted.Service.ReadLocal() is { Pending: true, Unverified: true } && rebooted.Platform.Launches == 1,
+            "new Windows boot and unchanged machine did not expose an unverified exited attempt");
+        var rebootClose = rebooted.Service.CloseUnverifiedPending();
+        Check(!rebootClose.Succeeded && !rebootClose.Pending && rebootClose.SetupLogPath is null &&
+            !rebooted.Service.ReadLocal().Pending && rebooted.Platform.Launches == 1,
+            "closing a rebooted unverified attempt without a log did not unlock the card");
 
         var declined = NewCase("native-refusal");
         declined.Platform.Machine = old;
         declined.Platform.Launch = (_, _) => 7;
-        Check(!(await Install(declined.Service, await Read(declined.Service))).Succeeded &&
-            declined.Service.ReadLocal() is { Pending: false, Version: "1.0.0-rc.0" } &&
-            declined.Platform.Launches == 1, "native refusal or unchanged original was not classified correctly");
+        var declinedResult = await Install(declined.Service, await Read(declined.Service));
+        Check(!declinedResult.Succeeded && declinedResult.Pending && declinedResult.Unverified &&
+            declined.Service.ReadLocal() is { Pending: true, Unverified: true, Version: "1.0.0-rc.0" } &&
+            declined.Platform.Launches == 1, "native refusal was not exposed as an unverified attempt");
+        var declinedClose = declined.Service.CloseUnverifiedPending();
+        Check(!declinedClose.Succeeded && !declinedClose.Pending && !declined.Service.ReadLocal().Pending &&
+            declined.Platform.Launches == 1, "a closed refused attempt stayed pending or allowed a new installer");
+
+        var zero = NewCase("zero-without-landing");
+        zero.Platform.Machine = old;
+        zero.Platform.Launch = (_, log) =>
+        {
+            File.WriteAllText(log, "2026-12-06 10:00:00.000   Log closed.\r\n", Utf8);
+            return 0;
+        };
+        var zeroResult = await Install(zero.Service, await Read(zero.Service));
+        Check(!zeroResult.Succeeded && zeroResult.Pending && zeroResult.Unverified &&
+            zeroResult.Message.StartsWith("未核实：", StringComparison.Ordinal) &&
+            zero.Service.ReadLocal() is { Pending: true, Unverified: true } &&
+            File.Exists(Path.Combine(zero.Path, "attempt.json")) && zero.Platform.Launches == 1,
+            "installer exiting zero without landing files was reported as success or silently deleted");
+        var zeroAgain = zero.Service.InspectPending();
+        Check(!zeroAgain.Succeeded && zeroAgain.Pending && zeroAgain.Unverified &&
+            File.Exists(Path.Combine(zero.Path, "attempt.json")) && zero.Platform.Launches == 1,
+            "re-verify did not keep an unverified attempt while the target was absent");
+        zero.Platform.Machine = installed;
+        var zeroSettled = zero.Service.InspectPending();
+        Check(zeroSettled.Succeeded && zeroSettled.Message.Contains("已核实安装") &&
+            !zero.Service.ReadLocal().Pending && !File.Exists(Path.Combine(zero.Path, "attempt.json")) &&
+            zero.Platform.Launches == 1,
+            "re-verify did not settle the attempt once the target files appeared");
+
+        var blocked = NewCase("unverified-closure");
+        blocked.Platform.Machine = old;
+        blocked.Platform.Launch = (_, log) => { File.WriteAllText(log, "blocked closure log\r\n", Utf8); return 0; };
+        var blockedResult = await Install(blocked.Service, await Read(blocked.Service));
+        Check(blockedResult.Pending && blockedResult.Unverified, "closure fixture was not unverified");
+        blocked.Platform.Active = true;
+        var activeClose = blocked.Service.CloseUnverifiedPending();
+        Check(!activeClose.Succeeded && activeClose.Pending && !activeClose.Unverified &&
+            File.Exists(Path.Combine(blocked.Path, "attempt.json")),
+            "closure while the setup was active removed the pending record");
+        blocked.Platform.Active = false;
+        blocked.Platform.Machine = new("UNKNOWN");
+        var unknownClose = blocked.Service.CloseUnverifiedPending();
+        Check(!unknownClose.Succeeded && unknownClose.Pending && !unknownClose.Unverified &&
+            File.Exists(Path.Combine(blocked.Path, "attempt.json")),
+            "closure with an unknown installation state removed the pending record");
+        blocked.Platform.Machine = old;
+        var blockedClose = blocked.Service.CloseUnverifiedPending();
+        Check(!blockedClose.Succeeded && !blockedClose.Pending && !blockedClose.Unverified &&
+            blockedClose.Message.Contains("已结束未核实记录") && !string.IsNullOrEmpty(blockedClose.SetupLogPath) &&
+            File.Exists(blockedClose.SetupLogPath!) && File.ReadAllText(blockedClose.SetupLogPath!).Contains("blocked closure log") &&
+            !blocked.Service.ReadLocal().Pending && blocked.Platform.Launches == 1,
+            "closing with a readable exited attempt did not preserve setup.log and restore the card");
+
+        var appeared = NewCase("closure-target-appeared");
+        appeared.Platform.Machine = old;
+        appeared.Platform.Launch = (_, log) => { File.WriteAllText(log, "appeared log\r\n", Utf8); return 0; };
+        Check((await Install(appeared.Service, await Read(appeared.Service))).Unverified,
+            "target-appeared fixture was not unverified");
+        appeared.Platform.Machine = installed;
+        var appearedClose = appeared.Service.CloseUnverifiedPending();
+        Check(appearedClose.Succeeded && appearedClose.Message.Contains("已核实安装") &&
+            !appeared.Service.ReadLocal().Pending && appeared.Platform.Launches == 1,
+            "closing an unverified attempt did not settle when the target files appeared");
 
         var blank = new BanjianInstallService(null, publisher, () => throw new Exception("blank channel fetched a catalog"),
             Path.Combine(home, "banjian-blank"), new BanjianFixturePlatform());

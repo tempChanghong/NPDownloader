@@ -1,4 +1,4 @@
-﻿#if VER < EncodeVer(7, 1, 0)
+#if VER < EncodeVer(7, 1, 0)
   #error Inno Setup 7.1.0 or newer is required
 #endif
 #ifndef PayloadRoot
@@ -109,6 +109,8 @@ chinesesimplified.RegistrationUnavailable=无法取得 Windows 卸载登记所�
 english.RegistrationUnavailable=Windows did not grant access to create the uninstall entry. Setup has not copied any files. Ask your administrator to check the installation permissions.
 chinesesimplified.ExistingFolder=安装位置已存在同名目录。本次将保留其中的文件，请先核对原来的部署方式。
 english.ExistingFolder=A folder already exists at the installation path. Setup will preserve its files. Check how it was originally deployed.
+chinesesimplified.OfflineBundleCommitFailed=无法核实或切换内置离线组件，安装已停止。现有离线组件保持不变。请核对安装包后重试。
+english.OfflineBundleCommitFailed=Setup could not verify or switch the bundled offline components. Setup has stopped and the existing offline components are unchanged. Check the installer and try again.
 
 [Files]
 #ifndef InstallerTestId
@@ -124,15 +126,26 @@ Source: "{#PayloadRoot}\NPDownloader.exe.config"; DestDir: "{app}"; Flags: onlyi
 #endif
 
 #ifdef OfflineCombo
-Source: "{#PayloadRoot}\bundled\NPEduTools.npupdate.zip"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist nocompression
-Source: "{#PayloadRoot}\bundled\NPEduConsole.zip"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist nocompression
-Source: "{#PayloadRoot}\bundled\tools-release.json"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist
-Source: "{#PayloadRoot}\bundled\console-release.json"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist
+Source: "{#PayloadRoot}\bundled\NPEduTools.npupdate.zip"; DestDir: "{app}\bundled.next"; Flags: ignoreversion nocompression
+Source: "{#PayloadRoot}\bundled\NPEduConsole.zip"; DestDir: "{app}\bundled.next"; Flags: ignoreversion nocompression
+Source: "{#PayloadRoot}\bundled\tools-release.json"; DestDir: "{app}\bundled.next"; Flags: ignoreversion
+Source: "{#PayloadRoot}\bundled\console-release.json"; DestDir: "{app}\bundled.next"; Flags: ignoreversion
 #ifdef ConsoleInstaller
-Source: "{#PayloadRoot}\bundled\NPEduConsole-setup.exe"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist nocompression
-Source: "{#PayloadRoot}\bundled\console-installer.json"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist
-Source: "{#PayloadRoot}\bundled\console-installer.json.sig"; DestDir: "{app}\bundled"; Flags: onlyifdoesntexist
+Source: "{#PayloadRoot}\bundled\NPEduConsole-setup.exe"; DestDir: "{app}\bundled.next"; Flags: ignoreversion nocompression
+Source: "{#PayloadRoot}\bundled\console-installer.json"; DestDir: "{app}\bundled.next"; Flags: ignoreversion
+Source: "{#PayloadRoot}\bundled\console-installer.json.sig"; DestDir: "{app}\bundled.next"; Flags: ignoreversion
 #endif
+#endif
+
+[InstallDelete]
+#ifdef OfflineCombo
+Type: filesandordirs; Name: "{app}\bundled.next"
+#endif
+
+[UninstallDelete]
+#ifdef OfflineCombo
+Type: filesandordirs; Name: "{app}\bundled.next"
+Type: filesandordirs; Name: "{app}\bundled.prev"
 #endif
 
 [Icons]
@@ -307,9 +320,6 @@ end;
 function Preflight(Installing: Boolean): String;
 var Actual, Expected: String;
     Exists: Boolean;
-    PayloadPath: String;
-    I: Integer;
-    PackageFiles: TArrayOfString;
 begin
   Actual := RemoveBackslashUnlessRoot(PathNormalizeSlashes(ExpandConstant('{app}')));
   Expected := ExpandConstant('{#InstallPath}');
@@ -325,18 +335,6 @@ begin
     if UpdatingInstalledCopy then begin
       Result := UpgradeProblem;
       if Result <> '' then Exit;
-#ifdef OfflineCombo
-      Result := CustomMessage('UnsafeDirectory');
-      PayloadPath := Expected + '\bundled';
-      if not SafePath(PayloadPath, True, Exists) then Exit;
-      PackageFiles := ['NPEduTools.npupdate.zip', 'NPEduConsole.zip', 'tools-release.json', 'console-release.json'
-#ifdef ConsoleInstaller
-        , 'NPEduConsole-setup.exe', 'console-installer.json', 'console-installer.json.sig'
-#endif
-        ];
-      for I := 0 to GetArrayLength(PackageFiles) - 1 do
-        if not SafePath(PayloadPath + '\' + PackageFiles[I], False, Exists) then Exit;
-#endif
     end;
   end;
   Result := ProcessProblem;
@@ -352,6 +350,22 @@ begin
   end;
 #endif
 end;
+
+#ifdef OfflineCombo
+procedure CommitOfflineBundle;
+var Code: Integer;
+begin
+  Code := -1;
+  if not Exec(ExpandConstant('{app}\NPDownloader.Worker.exe'),
+      '--commit-offline-bundle "' + ExpandConstant('{app}\bundled.next') + '" "' +
+      ExpandConstant('{app}\bundled') + '"',
+      ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+    Log('NPDownloader offline bundle commit failed: ' + IntToStr(Code));
+    RaiseException(CustomMessage('OfflineBundleCommitFailed'));
+  end;
+  Log('NPDownloader offline bundle committed.');
+end;
+#endif
 
 procedure ReleaseWorkerLock;
 begin
@@ -385,7 +399,12 @@ begin
     end;
     if UpdatingInstalledCopy then BeginUpgrade;
   end;
-  if (CurStep = ssPostInstall) and UpdatingInstalledCopy then VerifyFinishedUpgrade;
+  if CurStep = ssPostInstall then begin
+#ifdef OfflineCombo
+    CommitOfflineBundle;
+#endif
+    if UpdatingInstalledCopy then VerifyFinishedUpgrade;
+  end;
 end;
 
 function InitializeUninstall: Boolean;

@@ -144,6 +144,7 @@ internal static partial class Program
                 var foreign = new Release(Path.Combine(home, "foreign"), New, other, true);
                 VerifyLocalSoftwareAsync(home, key.ToXmlString(false), old, next, foreign).GetAwaiter().GetResult();
                 VerifyOfflineCombinationAsync(home, key.ToXmlString(false), old, next, foreign).GetAwaiter().GetResult();
+                VerifyOfflineBundleCommitAsync(home, key, old, next).GetAwaiter().GetResult();
                 VerifyConsoleDownloadRetryAsync(home).GetAwaiter().GetResult();
                 VerifyToolsDownloadRetryAsync(home, key.ToXmlString(false), old, next).GetAwaiter().GetResult();
                 VerifyLocalUpdateAsync(home, key, old, next, foreign).GetAwaiter().GetResult();

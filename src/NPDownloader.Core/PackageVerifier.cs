@@ -51,16 +51,21 @@ namespace NPDownloader.Core
             }
             catch { file.Dispose(); throw; }
         }
+        internal bool VerifySignature(byte[] manifest, byte[] signature)
+        {
+            if (manifest is null || signature is null || signature.Length != _publicKey.Modulus.Length) return false;
+            using (var rsa = new RSACryptoServiceProvider(new CspParameters(24) { Flags = CspProviderFlags.CreateEphemeralKey }))
+            {
+                rsa.ImportParameters(_publicKey);
+                return rsa.VerifyData(manifest, "SHA256", signature);
+            }
+        }
+
         internal string VerifyMetadata(string root, out string[] lines)
         {
             var manifest = FileSafety.Read(FileSafety.Member(root, "release.manifest"), 2048);
             var signature = FileSafety.Read(FileSafety.Member(root, "release.sig"), 1024);
-            using (var rsa = new RSACryptoServiceProvider(new CspParameters(24) { Flags = CspProviderFlags.CreateEphemeralKey }))
-            {
-                rsa.ImportParameters(_publicKey);
-                if (signature.Length != _publicKey.Modulus.Length || !rsa.VerifyData(manifest, "SHA256", signature))
-                    throw new UpdateException("UNTRUSTED_PACKAGE");
-            }
+            if (!VerifySignature(manifest, signature)) throw new UpdateException("UNTRUSTED_PACKAGE");
             try { lines = FileSafety.Utf8.GetString(manifest).Split('\n'); }
             catch (DecoderFallbackException) { throw new UpdateException("INVALID_PACKAGE"); }
             if (lines.Length != 7 || lines[0] != "NPDownloader-release-v1" || lines[1] != "NPEduTools" ||
