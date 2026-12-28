@@ -27,6 +27,12 @@ internal static partial class Program
 
         Check(BanjianSetupRelease.Verify(oldManifest, Sign(key, oldManifest), publisher).FileVersion == old.FileVersion,
             "Banjian rc.0 is a valid install version");
+        var ap = MakeManifest("1.1.0-ap.2", "1.1.0.2");
+        var preview = MakeManifest("1.1.0-p.1", "1.1.0.3");
+        var previous = BanjianSetupRelease.Verify(ap, Sign(key, ap), publisher);
+        var next = BanjianSetupRelease.Verify(preview, Sign(key, preview), publisher);
+        Check(next.FileVersion > previous.FileVersion && next.FileName == "Banjian-1.1.0-p.1-win-x64-setup.exe",
+            "Banjian 27H1P signed installer advances from 27H1APv2");
         Reject(() => BanjianSetupRelease.Verify(manifest, Sign(foreignKey, manifest), publisher), "foreign Banjian signing key was accepted");
         var otherProduct = MakeManifest("1.0.0-rc.1", "1.0.0.1", "NPEduConsole");
         Reject(() => BanjianSetupRelease.Verify(otherProduct, Sign(key, otherProduct), publisher), "other product accepted on Banjian channel");

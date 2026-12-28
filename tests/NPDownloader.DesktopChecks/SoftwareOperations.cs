@@ -53,7 +53,8 @@ internal static partial class Program
             var update = Part<Button>(view, "PrimaryActionButton");
             var open = Part<Button>(view, "OpenButton");
             var confirm = Part<Button>(view, "ConfirmUninstallButton");
-            string scratch = Path.Combine(output, "fixture-" + Guid.NewGuid().ToString("N"));
+            // Match the installed bundle root even if the test output uses mixed separators.
+            string scratch = Path.Combine(Path.GetFullPath(output), "fixture-" + Guid.NewGuid().ToString("N"));
             string bundle = Path.Combine(scratch, "bundle");
             Directory.CreateDirectory(bundle);
             const string old = "1.1.10.3", latest = "1.1.10.4";

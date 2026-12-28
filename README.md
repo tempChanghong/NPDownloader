@@ -2,6 +2,8 @@
 
 NPDownloader 安装在教室端 Windows 大屏上，与本机 NPEduTools 同机运行。现场人员在本机确认纳管、查看升级进度或恢复原任务。学校管理员在 NPEduConsole 对这块屏发邀请和批准目标版本。NPDownloader 使用 WPF / .NET Framework 4.8 和 Windows x64。
 
+当前预览版本为 [27H1P · A（壹）](docs/release-27h1p-a.md)，安装版本为 `1.0.1.6`。
+
 ## 学校与教室各做什么
 
 1. 在 NPEduConsole 打开目标大屏的「软件维护」，发起纳管邀请。教室第一次打开 NPDownloader 时，核对学校、班级和大屏，再确认本机纳管。已有学校互联绑定的大屏也要经过这一步。
