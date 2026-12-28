@@ -36,7 +36,9 @@ namespace NPDownloader.Core
 
     internal sealed class WindowsLocalSoftware : ILocalSoftwarePlatform
     {
-        internal const string RunningHint = "NPEduTools 仍在运行。请先保存录课或自习，再从托盘完整退出后重试。";
+        internal const string RunningHint = "NPEduTools 仍在运行。";
+        internal const string LegacyHint = "本机旧版未登记自动交接协议。请保存课堂工作，从托盘完整退出一次，再刷新并更新。";
+        internal const string LegacyPackageHint = "此安装包不支持自动交接。请选择新版签名包，或保存课堂工作并从托盘完整退出后再安装。";
         internal const string LocalUpgradeDescription = "NPEduTools Setup - Local Upgrade 1";
         internal const int RestartUnconfirmedExitCode = 201;
         internal const string UnknownHint = "无法核实本机安装。请在 Windows「已安装的应用」中检查原有安装。";
@@ -68,23 +70,53 @@ namespace NPDownloader.Core
             bool localUpgrade = CheckInstallHandoff(live, original, release);
             if (original is not null && !WindowsInstallAccess.IsProtectedDirectory(original.Root))
                 throw new UpdateException("UNSAFE_LOCATION");
+            Guid id = Guid.NewGuid();
             var setup = CreateInstallStartInfo(release.InstallerPath, original,
-                original is null ? SchoolAccessPreset.PendingInstallerEnvelope() : null, localUpgrade);
+                original is null ? SchoolAccessPreset.PendingInstallerEnvelope() : null, localUpgrade, id);
             starting();
-            return Run(setup, started);
+            int exit = Run(setup, started);
+            // Inno returns 7 for all preparation failures. A correlated diagnostic can
+            // refine the explanation, never authorize a stop or establish installation.
+            if (localUpgrade && exit == 7 && ReadPreparationFailure(id) is { } failure)
+                throw new UpdateException(failure);
+            return exit;
+        }
+
+        private static string? ReadPreparationFailure(Guid id)
+        {
+            try
+            {
+                using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var marker = machine.OpenSubKey(InnoInstallation.InstallerKey);
+                return PreparationFailure(id, marker?.GetValue("LastLocalUpgrade", null,
+                    RegistryValueOptions.DoNotExpandEnvironmentNames) as string);
+            }
+            catch (Exception e) when (IsMachineError(e)) { return null; }
+        }
+
+        internal static string? PreparationFailure(Guid id, string? value)
+        {
+            string prefix = id.ToString("N") + ":";
+            if (value is null || !value.StartsWith(prefix, StringComparison.Ordinal)) return null;
+            string stage = value.Substring(prefix.Length);
+            return stage is "BUSY" or "POLICY" or "TIMEOUT" or "UNAVAILABLE" or "HANDOFF" or "PREFLIGHT" or "CHECK_RELEASE"
+                ? "LOCAL_UPGRADE_" + stage : null;
         }
 
         internal static bool CheckInstallHandoff(LocalInstallation live, InnoInstallation? original, VerifiedRelease release)
         {
             if (!SameInstallation(live, original)) throw new UpdateException("INSTALLATION_CHANGED");
             if (live.BlockReason is not null && !live.WaitingForToolsExit) throw new UpdateException("IN_USE");
-            bool localUpgrade = original is not null && live.SupportsRunningUpgrade && release.SupportsRunningUpgrade;
-            if (live.WaitingForToolsExit && !localUpgrade) throw new UpdateException("TOOLS_EXIT_REQUIRED");
+            bool newer = original is not null && Version.Parse(release.Version) > Version.Parse(original.Version);
+            bool localUpgrade = newer && live.SupportsRunningUpgrade && release.SupportsRunningUpgrade;
+            if (live.WaitingForToolsExit && !localUpgrade)
+                throw new UpdateException(!newer ? "REPAIR_EXIT_REQUIRED" :
+                    live.SupportsRunningUpgrade ? "PACKAGE_EXIT_REQUIRED" : "TOOLS_EXIT_REQUIRED");
             return localUpgrade;
         }
 
         internal static ProcessStartInfo CreateInstallStartInfo(string installer, InnoInstallation? original, string? schoolPreset,
-            bool localUpgrade = false)
+            bool localUpgrade = false, Guid? upgradeId = null)
         {
             const string silentSetup = "/VERYSILENT /SP- /LANG=chinesesimplified /SUPPRESSMSGBOXES " +
                 "/NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS";
@@ -92,7 +124,11 @@ namespace NPDownloader.Core
             if (original is not null)
             {
                 arguments += " /DIR=\"" + original.Root + "\"";
-                if (localUpgrade) arguments += " /NPLOCALUPGRADE=1";
+                if (localUpgrade)
+                {
+                    if (upgradeId.HasValue) arguments += " /NPUPGRADEID=" + upgradeId.Value.ToString("N");
+                    arguments += " /NPLOCALUPGRADE=1";
+                }
             }
             else if (schoolPreset is not null) arguments += " /NPSCHOOLACCESS=" + schoolPreset;
             return CreateStartInfo(installer, arguments, elevated: true);

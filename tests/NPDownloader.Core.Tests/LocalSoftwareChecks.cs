@@ -267,6 +267,7 @@ internal static partial class Program
             _version = old.Version;
         }
         internal int Installs, Opens, Uninstalls, InstallRequests, InstallExit;
+        internal string HandoffFailure;
         internal bool Blocked, Unknown, CancelUninstall, SkipWrite, LocksVerified, DeclineWindows;
         internal bool ToolsRunning, SupportsRunningUpgrade, LastLocalUpgrade, HideRegistrationAfterInstall;
         public LocalInstallation Inspect() => Unknown ? new("UNKNOWN") :
@@ -281,6 +282,7 @@ internal static partial class Program
             starting();
             if (DeclineWindows) throw new System.ComponentModel.Win32Exception(1223);
             started();
+            if (HandoffFailure != null) throw new UpdateException(HandoffFailure);
             Check(original?.Version == _version, "wrong installation passed to the native handler");
             Installs++;
             Check(ReadZone(installer).Contains("ZoneId=3"), "launch lost Windows internet zone");

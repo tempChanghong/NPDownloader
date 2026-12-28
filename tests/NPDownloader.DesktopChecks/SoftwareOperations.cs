@@ -53,7 +53,8 @@ internal static partial class Program
             var update = Part<Button>(view, "PrimaryActionButton");
             var open = Part<Button>(view, "OpenButton");
             var confirm = Part<Button>(view, "ConfirmUninstallButton");
-            string scratch = Path.Combine(output, "fixture-" + Guid.NewGuid().ToString("N"));
+            // Match the installed bundle root even if the test output uses mixed separators.
+            string scratch = Path.Combine(Path.GetFullPath(output), "fixture-" + Guid.NewGuid().ToString("N"));
             string bundle = Path.Combine(scratch, "bundle");
             Directory.CreateDirectory(bundle);
             const string old = "1.1.10.3", latest = "1.1.10.4";
@@ -84,7 +85,8 @@ internal static partial class Program
             {
                 view.Initialize(service, new ConsoleDownloadService(null));
                 Layout(root, new Size(700, 500));
-                WaitFor(() => builtIn.IsEnabled && Visible(builtIn) && refresh.IsEnabled, "offline built-in action");
+                WaitFor(() => builtIn.IsEnabled && Visible(builtIn) && refresh.IsEnabled,
+                    $"offline built-in action (package {service.BuiltInVersion ?? "missing"})");
                 Click(builtIn);
                 WaitFor(() => progress.Text.Contains("正在安装") && bar.IsIndeterminate, "native install progress");
                 Check(!progress.Text.Contains("按 Windows 程序的提示"), "one-click installation progress stays in Downloader without wizard instructions");
@@ -294,6 +296,8 @@ internal static partial class Program
                 Click(refresh);
                 WaitFor(() => (localSnapshot.GetValue(view) as LocalSoftwareSnapshot)?.WaitingForToolsExit == true,
                     "the offline card recognizes a running, upgrade-capable install");
+                Check(Part<TextBlock>(view, "BlockNoticeText").Text.Contains("自动恢复原会话"),
+                    "running upgrade guidance does not require a manual exit");
                 Check(localItem.IsEnabled && Part<Button>(view, "MoreActionsButton").IsEnabled && !uninstallItem.IsEnabled,
                     "additional actions expose local upgrade without enabling uninstall while Tools is running");
                 uninstallItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

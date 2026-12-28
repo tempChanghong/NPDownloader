@@ -37,6 +37,20 @@ internal static partial class Program
         var platform = new LocalPlatform(root, old, target) { ToolsRunning = true };
         platform.SeedRegisteredInstallation();
         var installed = platform.Inspect().Installation;
+        var id = Guid.NewGuid();
+        var traced = WindowsLocalSoftware.CreateInstallStartInfo(signed.InstallerPath, installed, null, true, id);
+        Check(traced.Arguments.Contains(" /NPUPGRADEID=" + id.ToString("N")) &&
+            !WindowsLocalSoftware.CreateInstallStartInfo(signed.InstallerPath, installed, null, false, id).Arguments.Contains("NPUPGRADEID"),
+            "diagnostics must belong to an opted-in upgrade");
+        Check(WindowsLocalSoftware.PreparationFailure(id, Guid.NewGuid().ToString("N") + ":BUSY") == null &&
+            WindowsLocalSoftware.PreparationFailure(id, id.ToString("N") + ":COMPLETE") == null &&
+            WindowsLocalSoftware.PreparationFailure(id, id.ToString("N") + ":BUSY\nsecret") == null,
+            "a stale, successful or untrusted receipt influenced failure guidance");
+        var same = new InnoInstallation(root, New);
+        Check(!WindowsLocalSoftware.CheckInstallHandoff(new LocalInstallation("INSTALLED", same, null, "UNMANAGED", true), same, signed),
+            "same-version repair requested a running upgrade");
+        Reject(() => WindowsLocalSoftware.CheckInstallHandoff(new LocalInstallation("INSTALLED", same,
+            WindowsLocalSoftware.RunningHint, "UNMANAGED", true), same, signed), "same-version repair stopped a running classroom");
         var launch = WindowsLocalSoftware.CreateInstallStartInfo(signed.InstallerPath, installed, null, true);
         Check(launch.UseShellExecute && launch.Verb == "runas" && launch.Arguments.Contains(" /NOCLOSEAPPLICATIONS") &&
             launch.Arguments.EndsWith(" /NPLOCALUPGRADE=1", StringComparison.Ordinal) &&
@@ -66,12 +80,12 @@ internal static partial class Program
 
         var snapshot = await service.ReadAsync(token);
         var legacyInstall = await service.InstallAsync(snapshot.Latest, Old, progress, token);
-        Check(snapshot.WaitingForToolsExit && !snapshot.CanStartInstall && legacyInstall.Message.Contains("完整退出") &&
+        Check(snapshot.WaitingForToolsExit && !snapshot.CanStartInstall && legacyInstall.Message.Contains("本机旧版") &&
             platform.InstallRequests == 0, "legacy Tools entered automatic shutdown or lost the manual exit guidance");
         platform.SupportsRunningUpgrade = true;
         snapshot = await service.ReadAsync(token);
         var legacyPackage = await service.InstallAsync(snapshot.Latest, Old, progress, token);
-        Check(snapshot.CanStartInstall && legacyPackage.Message.Contains("完整退出") && platform.InstallRequests == 0,
+        Check(snapshot.CanStartInstall && legacyPackage.Message.Contains("安装包不支持") && platform.InstallRequests == 0,
             "old target enrolled in automatic shutdown");
 
         package = Bundle(target);
@@ -108,6 +122,48 @@ internal static partial class Program
         Check(local.Succeeded && local.RestartUnconfirmed && local.ObservedVersion == New &&
             platform.LastLocalUpgrade && platform.Installs == 2 && platform.InstallRequests == 3,
             "the compatible local update did not reach the same handoff and verify installed files despite an unconfirmed restart");
-        Console.WriteLine("PASS running Tools upgrades negotiate verified cloud/local installer handoff and preserve UAC, legacy and busy gates.");
+        Check(local.UpgradeDiagnostic.Contains("本地导入") && local.UpgradeDiagnostic.Contains("SETUP_201"),
+            "import lost its source and recovery code");
+        platform.SeedRegisteredInstallation();
+        platform.InstallExit = 0;
+        int probes = 0;
+        service.ReadHostVersionAsync = _ => { probes++; return Task.FromResult(New); };
+        foreach (var (stage, guidance) in new[] { ("BUSY", "录课"), ("POLICY", "管理验证"),
+            ("TIMEOUT", "超时"), ("UNAVAILABLE", "原桌面"), ("CHECK_RELEASE", "组件") })
+        {
+            platform.HandoffFailure = WindowsLocalSoftware.PreparationFailure(id, id.ToString("N") + ":" + stage);
+            var failed = await service.InstallAsync(snapshot.Latest, Old, progress, token);
+            Check(failed.Outcome == LocalSoftwareOutcome.NeedsInspection && failed.Message.Contains(guidance) &&
+                failed.UpgradeDiagnostic.Contains("LOCAL_UPGRADE_" + stage) && failed.ObservedVersion == Old,
+                "handoff lost its reason or installed on " + stage);
+            int requests = platform.InstallRequests;
+            Check((await service.RecheckAsync(failed, token)).Message.Contains(guidance) &&
+                platform.InstallRequests == requests && probes == 0, "inspection repeated a failed handoff");
+        }
+        platform.HandoffFailure = null;
+        platform.InstallExit = 7;
+        var generic = await service.InstallAsync(snapshot.Latest, Old, progress, token);
+        Check(!generic.Succeeded && generic.Message.Contains("未返回具体") && probes == 0,
+            "older Setup was assigned a fabricated classroom failure");
+        platform.InstallExit = 0;
+        var confirmed = await service.InstallAsync(snapshot.Latest, Old, progress, token);
+        Check(confirmed.Succeeded && !confirmed.RestartUnconfirmed && probes == 1 &&
+            confirmed.UpgradeDiagnostic.Contains("在线更新") && confirmed.UpgradeDiagnostic.Contains("HOST_OK"),
+            "verified running update did not check the restored Host");
+        foreach (var version in new[] { Old, null, "canceled", New })
+        {
+            platform.SeedRegisteredInstallation();
+            platform.InstallExit = version == New ? WindowsLocalSoftware.RestartUnconfirmedExitCode : 0;
+            service.ReadHostVersionAsync = _ => version switch
+            {
+                null => throw new TimeoutException(),
+                "canceled" => throw new OperationCanceledException(),
+                _ => Task.FromResult(version)
+            };
+            var result = await service.InstallAsync(snapshot.Latest, Old, progress, token);
+            Check(result.Succeeded && result.RestartUnconfirmed && result.Message.Contains("无需重复安装"),
+                "stale Host, timeout or incomplete task restoration was presented as a clean restart");
+        }
+        Console.WriteLine("PASS running Tools upgrades negotiate verified cloud/local handoff, correlated errors, restored Host and busy gates.");
     }
 }
