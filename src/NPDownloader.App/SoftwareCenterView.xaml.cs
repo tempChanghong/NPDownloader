@@ -868,7 +868,8 @@ namespace NPDownloader.App
 
             BlockNoticeBorder.Visibility = blocked && normalActions ? Visibility.Visible : Visibility.Collapsed;
             BlockNoticeText.Text = !blocked ? "" : snapshot.CanStartInstall
-                ? "NPEduTools 正在运行。支持自动停机的安装包可以继续更新。卸载前请完整退出。"
+                ? "可直接更新。安装前会核对课堂占用和管理权限，交接成功后自动恢复原会话。"
+                : snapshot.WaitingForToolsExit ? WindowsLocalSoftware.LegacyHint
                 : $"当前暂不可安装、更新或卸载：{snapshot.BlockReason}";
 
             if (normalActions && isNotInstalled && latest is not null)
@@ -920,6 +921,8 @@ namespace NPDownloader.App
                     LocalSoftwareStage.VerifyingPackage => $"正在校验安装包 {version}…",
                     LocalSoftwareStage.WaitingForWindows => $"等待 Windows 确认{action} {version}…",
                     LocalSoftwareStage.Running when action == "卸载" => $"正在卸载 NPEduTools {version}。请按 Windows 程序的提示操作。",
+                    LocalSoftwareStage.HandingOff => "正在申请安全退出并更新。若出现管理验证窗口，请在原教室桌面完成验证。",
+                    LocalSoftwareStage.CheckingHost => "正在核对原会话的后台连接与运行版本…",
                     LocalSoftwareStage.Running => $"正在{action} NPEduTools {version}…",
                     _ => "正在核对本机结果…"
                 };
@@ -970,7 +973,7 @@ namespace NPDownloader.App
                 ? BadgeWarnFg : confirmed ? BadgeNeutralFg : BadgeErrorFg;
             OperationResultText.Text = DescribeOperationResult(feedback, confirmed, interrupted);
             OperationResultText.Visibility = OperationResultText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            OperationResultTitle.ToolTip = confirmed ? feedback.Result?.Message : null;
+            OperationResultTitle.ToolTip = feedback.Result?.UpgradeDiagnostic ?? (confirmed ? feedback.Result?.Message : null);
             OperationResultAction.Content = pending ? "核对本机" : interrupted ? "重新下载" : "重试";
             bool retryBuiltIn = feedback.BuiltInVersion is not null &&
                 _snapshot is { InstallationState: "NOT_INSTALLED", BlockReason: null };

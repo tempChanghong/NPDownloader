@@ -28,10 +28,16 @@ internal static partial class Program
             bool consoleCardOnly = args.Length == 2 && args[0] == "--console-card-layout";
             bool brandHomeOnly = args.Length == 2 && args[0] == "--brand-home";
             bool selfUpgradeOnly = args.Length == 2 && args[0] == "--self-upgrade-layout";
-            if (!consoleCardOnly && !brandHomeOnly && !selfUpgradeOnly && args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
-            string evidence = consoleCardOnly || brandHomeOnly || selfUpgradeOnly ? args[1] : args[0];
+            bool toolsOnly = args.Length == 2 && args[0] == "--tools-operations";
+            if (!consoleCardOnly && !brandHomeOnly && !selfUpgradeOnly && !toolsOnly && args.Length != 1) throw new ArgumentException("Provide a directory for offscreen evidence.");
+            string evidence = args.Length == 2 ? args[1] : args[0];
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             Directory.CreateDirectory(evidence);
+            if (toolsOnly)
+            {
+                CheckSoftwareOperations(evidence);
+                return 0;
+            }
             if (selfUpgradeOnly)
             {
                 CheckSelfUpgradeLayout(evidence);

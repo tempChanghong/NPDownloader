@@ -14,6 +14,19 @@ namespace NPDownloader.App
     {
         private const int MaxFrameLength = 65536;
 
+        internal static async Task<string?> ReadRestoredVersionAsync(CancellationToken token)
+        {
+            // Setup can observe the process before its authenticated pipe is listening.
+            for (int i = 0; i < 3; i++)
+            {
+                try { return (await ExchangeAsync("software.update.status", null, token).ConfigureAwait(false)).RunningVersion; }
+                catch (UpdatePipeException error) when (i < 2 && error.Code is "HOST_UNAVAILABLE" or "HOST_RESPONSE_UNAVAILABLE")
+                { await Task.Delay(500, token).ConfigureAwait(false); }
+                catch (UpdatePipeException) { return null; }
+            }
+            return null;
+        }
+
         internal static Task<HostUpdate> GetAsync(Guid? enrollment, CancellationToken cancellation) =>
             enrollment.HasValue ? ExchangeAsync("software.update.consent", enrollment, cancellation)
                 : ReadStatusAsync(capability => ExchangeAsync(capability, null, cancellation));

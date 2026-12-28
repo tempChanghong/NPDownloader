@@ -151,7 +151,7 @@ namespace NPDownloader.App
             string cacheRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "NPDownloader", "SoftwareCenter", "cache");
             return new LocalSoftwareService(ReleaseAddresses.ToolsCatalog(Setting("LocalSoftwareCatalogUri")), ReadPublisherKey(), cacheRoot,
-                _cloudRequests);
+                _cloudRequests) { ReadHostVersionAsync = HostPipe.ReadRestoredVersionAsync };
         }
 
         private static string? ReadPublisherKey()

@@ -45,7 +45,7 @@ namespace NPDownloader.Core
         public string? CatalogProblem { get; }
     }
 
-    public enum LocalSoftwareStage { VerifyingPackage, WaitingForWindows, Running, CheckingInstallation }
+    public enum LocalSoftwareStage { VerifyingPackage, WaitingForWindows, Running, CheckingInstallation, HandingOff, CheckingHost }
 
     public enum LocalSoftwareOutcome { BeforeNative, Confirmed, CanceledBeforeNative, DownloadInterrupted, NeedsInspection }
 
@@ -55,7 +55,11 @@ namespace NPDownloader.Core
         internal string Version { get; } = version;
         internal string? OriginalRoot { get; } = originalRoot;
         internal string? ManifestHash { get; } = manifestHash;
-        internal bool RestartUnconfirmed { get; } = restartUnconfirmed;
+        internal bool RestartUnconfirmed { get; set; } = restartUnconfirmed;
+        internal bool ExpectHost { get; set; }
+        internal string? UpgradeContext { get; set; }
+        internal string ResultCode { get; set; } = "PREPARE";
+        internal string? FailureNote { get; set; }
         internal bool IsUninstall => ManifestHash is null;
     }
 
@@ -70,6 +74,8 @@ namespace NPDownloader.Core
         public LocalSoftwareOutcome Outcome { get; }
         public bool Succeeded => Outcome == LocalSoftwareOutcome.Confirmed;
         public bool RestartUnconfirmed => Succeeded && Attempt?.RestartUnconfirmed == true;
+        internal string? UpgradeDiagnostic => Attempt?.UpgradeContext is { } context
+            ? $"{context} · {Attempt.ResultCode}" : null;
         public string? SavedPath { get; }
         internal LocalSoftwareAttempt? Attempt { get; }
         internal LocalInstallation? Observed { get; }
@@ -88,6 +94,7 @@ namespace NPDownloader.Core
         private readonly PackageVerifier? _verifier;
         private readonly ReleaseCache? _cache;
         private readonly ILocalSoftwarePlatform _platform;
+        internal Func<CancellationToken, Task<string?>>? ReadHostVersionAsync { get; set; }
         private readonly string? _configurationProblem;
         private readonly SemaphoreSlim _operation = new(1, 1);
         private readonly CloudCheck<LocalRelease?> _catalogChecks = new();
@@ -183,7 +190,7 @@ namespace NPDownloader.Core
         }, token);
 
         private Task<LocalSoftwareResult> InstallPreparedAsync(string version, InnoInstallation? before, string folder,
-            CancellationToken token, IProgress<LocalSoftwareStage>? stage, string? expectedReleaseIdentity = null) => Task.Run(() =>
+            CancellationToken token, IProgress<LocalSoftwareStage>? stage, string? expectedReleaseIdentity = null) => Task.Run(async () =>
         {
             stage?.Report(LocalSoftwareStage.VerifyingPackage);
             using var directories = new WindowsFileLease(folder);
@@ -196,8 +203,15 @@ namespace NPDownloader.Core
             var live = _platform.Inspect();
             bool localUpgrade = WindowsLocalSoftware.CheckInstallHandoff(live, before, verified);
             token.ThrowIfCancellationRequested();
-            var attempt = new LocalSoftwareAttempt(version, before?.Root, verified.PackageManifestSha256);
-            return RunNative(attempt, (starting, started) => _platform.Install(verified, before, starting, started), stage, localUpgrade);
+            var attempt = new LocalSoftwareAttempt(version, before?.Root, verified.PackageManifestSha256)
+            {
+                ExpectHost = localUpgrade && live.WaitingForToolsExit,
+                UpgradeContext = before is null ? null :
+                    $"{(expectedReleaseIdentity is null ? "在线更新" : "本地导入")} · {before.Version} → {version} · 原目录 · " +
+                    $"本机协议 {(live.SupportsRunningUpgrade ? 1 : 0)} · 安装包协议 {(verified.SupportsRunningUpgrade ? 1 : 0)}"
+            };
+            var result = RunNative(attempt, (starting, started) => _platform.Install(verified, before, starting, started), stage, localUpgrade);
+            return await CheckRestoredHostAsync(result, stage).ConfigureAwait(false);
         }, token);
 
         public Task<LocalSoftwareResult> UninstallAsync(string expectedInstalledVersion, CancellationToken token,
@@ -212,7 +226,7 @@ namespace NPDownloader.Core
 
         public Task<LocalSoftwareResult> RecheckAsync(LocalSoftwareResult previous, CancellationToken token) =>
             previous is { Outcome: LocalSoftwareOutcome.NeedsInspection, Attempt: { } attempt }
-                ? Task.Run(() => InspectAttempt(attempt, "已重新核对本机。"), token)
+                ? Task.Run(() => CheckRestoredHostAsync(InspectAttempt(attempt, "已重新核对本机。"), null), token)
                 : throw new ArgumentException("A pending local operation is required.", nameof(previous));
 
         private LocalSoftwareResult RunNative(LocalSoftwareAttempt attempt, Func<Action, Action, int> run,
@@ -230,19 +244,20 @@ namespace NPDownloader.Core
                 }, () =>
                 {
                     started = true;
-                    stage?.Report(LocalSoftwareStage.Running);
+                    stage?.Report(attempt.ExpectHost ? LocalSoftwareStage.HandingOff : LocalSoftwareStage.Running);
                 });
+                attempt.ResultCode = $"SETUP_{exit}";
                 if (!attempt.IsUninstall && exit == 2)
                     return new("安装程序在开始写入前已取消。", LocalSoftwareOutcome.CanceledBeforeNative);
                 if (localUpgrade && exit == WindowsLocalSoftware.RestartUnconfirmedExitCode)
                 {
-                    attempt = new(attempt.Version, attempt.OriginalRoot, attempt.ManifestHash, restartUnconfirmed: true);
+                    attempt.RestartUnconfirmed = true;
                     note = null;
                 }
                 else note = exit switch
                 {
                     0 => null,
-                    7 when localUpgrade => "安装准备未通过。请核对是否正在录课、自习或等待管理员验证。",
+                    7 when localUpgrade => "安装器未返回具体交接原因。请核对课堂占用、管理验证和原桌面后台状态。",
                     7 when !attempt.IsUninstall => "安装准备检查未通过，安装程序已停止。",
                     8 when !attempt.IsUninstall => "安装准备检查要求重启 Windows，本次尚未安装。",
                     _ => $"Windows 程序退出代码 {exit}。"
@@ -250,11 +265,38 @@ namespace NPDownloader.Core
             }
             catch (Win32Exception error) when (error.NativeErrorCode == 1223 && !started)
             { return new(Message(error), LocalSoftwareOutcome.CanceledBeforeNative); }
+            catch (UpdateException error) when (started && localUpgrade && error.Code.StartsWith("LOCAL_UPGRADE_", StringComparison.Ordinal))
+            {
+                attempt.ResultCode = error.Code;
+                note = Message(error);
+            }
             catch (Exception error) when (launchRequested && IsServiceError(error))
-            { note = "无法确认 Windows 程序的执行结果。"; }
+            { attempt.ResultCode = "SETUP_UNKNOWN"; note = "无法确认 Windows 程序的执行结果。"; }
 
+            attempt.FailureNote = note;
             stage?.Report(LocalSoftwareStage.CheckingInstallation);
             return InspectAttempt(attempt, note);
+        }
+
+        private async Task<LocalSoftwareResult> CheckRestoredHostAsync(LocalSoftwareResult result, IProgress<LocalSoftwareStage>? stage)
+        {
+            if (!result.Succeeded || result.Attempt is not { ExpectHost: true } attempt) return result;
+            stage?.Report(LocalSoftwareStage.CheckingHost);
+            bool ready = false;
+            if (ReadHostVersionAsync is { } read)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                try { ready = await read(deadline.Token).ConfigureAwait(false) == attempt.Version; }
+                catch (Exception error) when (IsServiceError(error) || error is TimeoutException) { }
+            }
+            // A pipe reply cannot override Setup's warning about desktop/task recovery.
+            attempt.RestartUnconfirmed |= !ready;
+            attempt.ResultCode += ready ? "_HOST_OK" : "_HOST_PENDING";
+            if (ready && !attempt.RestartUnconfirmed) return result;
+            return new($"版本 {attempt.Version} 的文件已核对。" +
+                (ready ? "后台版本一致，原桌面或登录启动登记待确认。" : "原会话的后台连接或运行版本待确认。") +
+                "请打开 NPEduTools 核对，无需重复安装。", LocalSoftwareOutcome.Confirmed,
+                attempt: attempt, observed: result.Observed);
         }
 
         private LocalSoftwareResult InspectAttempt(LocalSoftwareAttempt attempt, string? note)
@@ -272,7 +314,8 @@ namespace NPDownloader.Core
                     if (attempt.RestartUnconfirmed)
                         return new($"版本 {attempt.Version} 的文件已核对。原会话启动尚未确认，请打开 NPEduTools 核对。",
                             LocalSoftwareOutcome.Confirmed, attempt: attempt, observed: observed);
-                    return new((note ?? "") + $"本机版本 {attempt.Version}，安装文件已核对。", LocalSoftwareOutcome.Confirmed, observed: observed);
+                    return new((note ?? "") + $"本机版本 {attempt.Version}，安装文件已核对。", LocalSoftwareOutcome.Confirmed,
+                        attempt: attempt, observed: observed);
                 }
             }
             catch (Exception error) when (IsServiceError(error))
@@ -284,7 +327,7 @@ namespace NPDownloader.Core
                 "NOT_INSTALLED" => "Windows 当前没有 NPEduTools 安装登记。",
                 _ => "暂时无法读取可信的 Windows 安装登记。"
             };
-            string pendingNote = attempt.RestartUnconfirmed ? "安装程序未能确认原会话已重新启动。" : note ?? "";
+            string pendingNote = attempt.RestartUnconfirmed ? "安装程序未能确认原会话已重新启动。" : attempt.FailureNote ?? note ?? "";
             return new(pendingNote + evidence, LocalSoftwareOutcome.NeedsInspection,
                 attempt: attempt, observed: observed);
         }
@@ -414,8 +457,16 @@ namespace NPDownloader.Core
         {
             Win32Exception { NativeErrorCode: 1223 } => "已取消 Windows 确认，本次操作未开始。",
             UpdateException { Code: "INVALID_PACKAGE" or "UNTRUSTED_PACKAGE" } => "安装包校验失败，未启动安装。请检查软件来源并重试。",
-            UpdateException { Code: "TOOLS_EXIT_REQUIRED" } =>
-                "本机版本或所选安装包暂不支持自动停机更新。请保存录课或自习，从托盘完整退出 NPEduTools 后重试。",
+            UpdateException { Code: "TOOLS_EXIT_REQUIRED" } => WindowsLocalSoftware.LegacyHint,
+            UpdateException { Code: "PACKAGE_EXIT_REQUIRED" } => WindowsLocalSoftware.LegacyPackageHint,
+            UpdateException { Code: "REPAIR_EXIT_REQUIRED" } => "同版本修复前请保存课堂工作并从托盘完整退出。",
+            UpdateException { Code: "LOCAL_UPGRADE_BUSY" } => "课堂仍在使用。请等待录课保存、结束自习，关闭编辑或管理窗口后重试。",
+            UpdateException { Code: "LOCAL_UPGRADE_POLICY" } => "管理验证未通过或学校策略不允许。请在原桌面完成验证，或联系管理员。",
+            UpdateException { Code: "LOCAL_UPGRADE_TIMEOUT" } => "交接等待超时。请检查原桌面的验证窗口和后台响应后重试。",
+            UpdateException { Code: "LOCAL_UPGRADE_UNAVAILABLE" } => "未能确认原桌面与后台的连接。请在原账号打开 NPEduTools 并检查登录启动登记。",
+            UpdateException { Code: "LOCAL_UPGRADE_PREFLIGHT" } => "安装前检查未通过。请核对原安装目录和系统权限。",
+            UpdateException { Code: "LOCAL_UPGRADE_CHECK_RELEASE" } => "仍有组件或启动任务未完成交接。请管理员核对安装状态。",
+            UpdateException { Code: "LOCAL_UPGRADE_HANDOFF" } => "未能安全完成后台交接。请管理员核对维护记录。",
             UpdateException { Code: "IN_USE" } => "本机有正在运行或等待核对的操作，请查看刷新后的提示再重试。",
             UpdateException { Code: "INSTALLATION_CHANGED" or "INSTALLATION_UNSUPPORTED" or "VERSION_NOT_NEWER" } =>
                 "本机安装状态或版本已变化，请刷新核对后再操作。",
