@@ -8,11 +8,12 @@ namespace NPDownloader.Core
 {
     public sealed class LocalUpdateImportResult
     {
-        internal LocalUpdateImportResult(string message, LocalUpdatePreview? preview = null)
-        { Message = message; Preview = preview; }
+        internal LocalUpdateImportResult(string message, LocalUpdatePreview? preview = null, bool filesMatch = false)
+        { Message = message; Preview = preview; FilesMatch = filesMatch; }
 
         public string Message { get; }
         public LocalUpdatePreview? Preview { get; }
+        public bool FilesMatch { get; }
     }
 
     public sealed class LocalUpdatePreview : IDisposable
@@ -21,7 +22,7 @@ namespace NPDownloader.Core
         private string? _stage;
 
         internal LocalUpdatePreview(LocalSoftwareService owner, string stage, InnoInstallation original,
-            VerifiedRelease release, string fileName)
+            VerifiedRelease release, string fileName, bool temporary = true, string? failedFile = null)
         {
             _owner = owner;
             _stage = stage;
@@ -30,11 +31,16 @@ namespace NPDownloader.Core
             ReleaseIdentity = release.Identity;
             SupportsRunningUpgrade = release.SupportsRunningUpgrade;
             FileName = fileName;
+            Temporary = temporary;
+            FailedFile = failedFile;
         }
 
         public string InstalledVersion => Original.Version;
         public string TargetVersion { get; }
         public string FileName { get; }
+        public bool IsRepair => InstalledVersion == TargetVersion;
+        public string? FailedFile { get; }
+        internal bool Temporary { get; }
         public bool SupportsRunningUpgrade { get; }
         internal InnoInstallation Original { get; }
         internal string ReleaseIdentity { get; }
@@ -44,7 +50,7 @@ namespace NPDownloader.Core
         public void Dispose()
         {
             string? stage = Interlocked.Exchange(ref _stage, null);
-            if (stage is not null) ReleaseCache.DiscardLocal(stage);
+            if (Temporary && stage is not null) ReleaseCache.DiscardLocal(stage);
         }
     }
 
@@ -113,7 +119,7 @@ namespace NPDownloader.Core
                 return await InstallPreparedAsync(preview.TargetVersion, preview.Original, folder, token, stage,
                     preview.ReleaseIdentity).ConfigureAwait(false);
             }
-            finally { ReleaseCache.DiscardLocal(folder); }
+            finally { if (preview.Temporary) ReleaseCache.DiscardLocal(folder); }
         }, token);
     }
 }

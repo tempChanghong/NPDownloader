@@ -31,6 +31,15 @@ Console 目录须以 `console-release.json` 命名。清单与其声明的 Windo
 
 把 EXE 上传到 `npdownloader/stable/releases/<四段版本>/<EXE 文件名>`，通过公开域名读回核对 SHA-256，最后发布 [npdownloader/stable/latest.json](https://storage.newfires.top/npdownloader/stable/latest.json)。为 `latest.json` 配置绕过边缘缓存及 `Cache-Control: no-store`。相同版本的 EXE 对象保持字节不变。清单默认有效 14 天，可用 `-ValidDays` 调整为 1 到 31 天。续期、更换版本和撤包都使用比历史值更大的 `-Revision`。撤包时用 `-Withdrawn` 替代 EXE 与代码签名证书参数，先发布撤包清单，再处理旧对象。发布私钥留在发行端，客户端只访问公开 HTTPS。学校离线分发仍可直接使用签名 EXE。
 
+## 检查与修复 NPEduTools
+
+Windows 登记与原安装目录可核实时，软件卡检查主程序、Host 和安装文件清单。缺失、为空或不可读时显示「安装异常」，点「查看详情」核对文件名。其他文件也可通过「更多 → 检查与修复…」主动核对。正常卸载仍沿用原有学校授权和 Windows 卸载器。
+
+1. 先保存录课和自习，完整退出 NPEduTools，确认没有进行中的学校维护。
+2. 使用与 Windows 登记的四段版本完全一致的内置包或软件目录包。断网时可选择同版签名 `.npupdate.zip`。其他版本仍走原有更新流程。软件中心先验签并按发行清单核对文件，文件一致时不会安装。
+3. 核对异常时检查文件名、版本和来源，选择「修复安装」并按 Windows 提示授权。软件中心复查安装位置和包身份，在原目录运行同版完整安装器，不先卸载、不传入新的学校预设，不清理配对、录像、课程安排或用户设置。
+4. 完成后按签名清单复核登记版本、目录和实际文件。结果待核对时先点「核对本机」，该操作不会再次安装。若原登记缺失、路径不可信或维护未结束，请交学校管理员核查。修复不恢复已经删除的个人数据。
+
 ## Banjian 安装与发布准备
 
 教室一体机用途依次展示 NPEduTools、Banjian 和 NPEduConsole。前两张使用相同尺寸的主卡，小窗口可纵向浏览。学校管理员用途仍以 NPEduConsole 为首，Banjian 显示为简洁的一行。

@@ -96,6 +96,17 @@ internal static partial class Program
         var installed = await service.InstallAsync(initial.Latest, null, progress, token);
         Check(installed.Succeeded && platform.Installs == 1, "explicit local first install was not verified: " + installed.Message);
         Check((await service.ReadAsync(token)).InstalledVersion == Old, "registration readback");
+        var current = await service.ReadAsync(token);
+        var installedHost = current.Original.GetHostExecutablePath();
+        File.AppendAllText(installedHost, "damage");
+        using (var repair = (await service.PreviewRepairAsync(current, null, progress, token)).Preview)
+        {
+            Check(repair is { IsRepair: true } && platform.Installs == 1, "cloud repair did not wait for consent");
+            old.Install(current.Original.Root);
+            Check(!(await service.InstallLocalUpdateAsync(repair, token)).Succeeded && platform.Installs == 1,
+                "stale repair confirmation launched after external fix");
+        }
+        Check((await service.ReadAsync(token)).PackageReady, "repair discarded shared cache");
         offline = true;
         var notConnected = await service.ReadAsync(token);
         Check(notConnected.InstalledVersion == Old && notConnected.Latest == null && notConnected.CatalogProblem != null,

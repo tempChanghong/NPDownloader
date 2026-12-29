@@ -12,7 +12,7 @@ using Microsoft.Win32;
 namespace NPDownloader.Core
 {
     internal sealed class LocalInstallation(string state, InnoInstallation? installation, string? blockReason, string uninstallProtection,
-        bool supportsRunningUpgrade = false)
+        bool supportsRunningUpgrade = false, string? installationIssue = null)
     {
         internal LocalInstallation(string state, InnoInstallation? installation = null, string? blockReason = null)
             : this(state, installation, blockReason, "UNMANAGED") { }
@@ -21,6 +21,7 @@ namespace NPDownloader.Core
         internal string? BlockReason { get; } = blockReason;
         internal string UninstallProtection { get; } = uninstallProtection;
         internal bool SupportsRunningUpgrade { get; } = supportsRunningUpgrade;
+        internal string? InstallationIssue { get; } = installationIssue;
         internal bool WaitingForToolsExit => BlockReason == WindowsLocalSoftware.RunningHint;
         internal bool CanStartInstall => State is "NOT_INSTALLED" or "INSTALLED" &&
             (BlockReason is null || (WaitingForToolsExit && SupportsRunningUpgrade));
@@ -57,10 +58,22 @@ namespace NPDownloader.Core
                 string protection = ReadUninstallProtection(installed, installer);
                 return new("INSTALLED", installed, ManagedOperationPresent() ?
                     "本机已有待处理的学校维护。请到「学校维护」核对后重试。" : running ? RunningHint : null,
-                    protection, installer?.GetValue("LocalUpgradeProtocol") is 1);
+                    protection, installer?.GetValue("LocalUpgradeProtocol") is 1, InspectComponents(installed));
             }
             catch (Exception error) when (IsMachineError(error))
             { return new("UNKNOWN", blockReason: UnknownHint); }
+        }
+
+        // Quick check only. The signed release provides the baseline for a full check.
+        internal static string? InspectComponents(InnoInstallation installed)
+        {
+            var missing = new System.Collections.Generic.List<string>();
+            foreach (string path in new[] { "app/NPEduTools.App.exe", "app/Host/NPEduTools.Host.exe", "package-manifest.json" })
+            {
+                var info = new FileInfo(FileSafety.Member(installed.Root, path));
+                if (!info.Exists || info.Length == 0) missing.Add(info.Name);
+            }
+            return missing.Count == 0 ? null : "文件缺失、为空或无法读取：" + string.Join("、", missing);
         }
 
         public int Install(VerifiedRelease release, InnoInstallation? original, Action starting, Action started)

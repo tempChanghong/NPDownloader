@@ -319,6 +319,8 @@
                         AutomationProperties.AutomationId="SoftwareCenterMoreActionsButton">
                   <Button.ContextMenu>
                     <ContextMenu>
+                      <MenuItem x:Name="RepairMenuItem" Header="检查与修复…" MinHeight="44"
+                                Click="RepairDetailsClicked" AutomationProperties.AutomationId="SoftwareCenterRepairMenuItem" />
                       <MenuItem x:Name="LocalUpdateMenuItem" Header="从本地更新包安装…" MinHeight="44"
                                 Click="ImportLocalUpdateClicked" Visibility="Collapsed"
                                 AutomationProperties.AutomationId="SoftwareCenterLocalUpdateMenuItem" />
@@ -328,6 +330,9 @@
                     </ContextMenu>
                   </Button.ContextMenu>
                 </Button>
+                <Button x:Name="RepairDetailsButton" Style="{StaticResource TouchPrimary}" Content="查看详情"
+                        Margin="8,0,0,6" Click="RepairDetailsClicked" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="SoftwareCenterRepairDetails" />
                 <Button x:Name="OpenButton" Style="{StaticResource TouchAction}" Content="打开软件"
                         Margin="8,0,0,6" Click="OpenClicked" Visibility="Collapsed"
                         AutomationProperties.AutomationId="SoftwareCenterOpenButton" />
@@ -354,6 +359,23 @@
                         AutomationProperties.AutomationId="OperationResultAction" />
               </WrapPanel>
             </Grid>
+
+            <Border x:Name="RepairPanel" Style="{StaticResource InlineActionSection}" Visibility="Collapsed"
+                    Margin="0,10,0,0" AutomationProperties.AutomationId="SoftwareCenterRepairPanel">
+              <StackPanel>
+                <TextBlock FontSize="15" FontWeight="SemiBold" Text="检查与修复 NPEduTools" />
+                <TextBlock x:Name="RepairDetailsText" Margin="0,6,0,8" TextWrapping="Wrap" LineHeight="21"
+                           AutomationProperties.LiveSetting="Polite" />
+                <WrapPanel HorizontalAlignment="Right">
+                  <Button x:Name="CloseRepairButton" Style="{StaticResource QuietAction}" Content="返回"
+                          Click="CloseRepairClicked" Margin="0,4,8,0" />
+                  <Button x:Name="RepairFileButton" Style="{StaticResource TouchAction}" Content="选择本地包…"
+                          Click="RepairFileClicked" Margin="0,4,8,0" />
+                  <Button x:Name="RepairSourceButton" Style="{StaticResource TouchPrimary}"
+                          Click="RepairSourceClicked" Margin="0,4,0,0" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
 
             <Border x:Name="LocalUpdateConfirmPanel" Style="{StaticResource InlineActionSection}"
                     Visibility="Collapsed" Margin="0,10,0,0"
