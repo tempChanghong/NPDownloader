@@ -212,6 +212,9 @@ internal static partial class Program
                 Click(refresh);
                 Check(Visible(confirmPanel) && confirm.IsEnabled && platform.Uninstalls == 0,
                     "refresh does not discard the local uninstall confirmation before the user decides");
+                // Let the explicit refresh settle before changing the simulated installation.
+                WaitFor(() => refresh.IsEnabled && !((bool)view.GetType().GetField("_reading", Private).GetValue(view)),
+                    "uninstall confirmation refresh completed");
                 var localSnapshot = typeof(SoftwareCenterView).GetField("_snapshot", Private);
                 platform.Version = latest;
                 Click(confirm);
@@ -308,6 +311,21 @@ internal static partial class Program
                     LocalSoftwareOutcome.Confirmed, attempt: new(latest, null, Digest, restartUnconfirmed: true),
                     observed: platform.Inspect());
                 var feedbackType = typeof(SoftwareCenterView).GetNestedType("OperationFeedback", Private);
+                var current = view.GetType().GetField("_operationFeedback", Private).GetValue(view);
+                var installedResult = (LocalSoftwareResult)feedbackType.GetProperty("Result", Private).GetValue(current);
+                var attempt = new LocalSoftwareAttempt(latest, installedResult.Attempt.OriginalRoot, installedResult.Attempt.ManifestHash)
+                    { ExpectHost = true };
+                var waiting = new LocalSoftwareResult("等待后台", LocalSoftwareOutcome.Confirmed,
+                    attempt: attempt, observed: platform.Inspect(), hostReady: false);
+                service.ReadHostVersionAsync = _ => System.Threading.Tasks.Task.FromResult(latest);
+                CallWith(view, "ShowResult", New(feedbackType, "更新", waiting, null, null, null, null, false));
+                Call(view, "Render");
+                Check(Visible(next) && (string)next.Content == "重新核对后台", "slow Host exposes a read-only retry");
+                int requestsBeforeHostCheck = transportCalls;
+                Click(next);
+                WaitFor(() => title.Text == "已确认更新" && !Visible(next), "late Host confirmation clears the warning");
+                Check(platform.Installs == 2 && transportCalls == requestsBeforeHostCheck,
+                    "checking a recovered Host never reinstalls or downloads");
                 CallWith(view, "ShowResult", New(feedbackType, "更新", restartNotice, null, null, null, null, false));
                 Call(view, "Render");
                 Check(title.Text == "文件已更新，启动待核对" && details.Text.Contains("请打开 NPEduTools") &&

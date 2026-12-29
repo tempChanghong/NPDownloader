@@ -929,7 +929,7 @@ namespace NPDownloader.App
                     LocalSoftwareStage.VerifyingPackage => $"正在校验安装包 {version}…",
                     LocalSoftwareStage.WaitingForWindows => $"等待 Windows 确认{action} {version}…",
                     LocalSoftwareStage.Running when action == "卸载" => $"正在卸载 NPEduTools {version}。请按 Windows 程序的提示操作。",
-                    LocalSoftwareStage.HandingOff => "正在申请安全退出并更新。若出现管理验证窗口，请在原教室桌面完成验证。",
+                    LocalSoftwareStage.HandingOff => "正在核对原安装并请求停机。若出现管理验证窗口，请在原教室桌面完成验证。",
                     LocalSoftwareStage.CheckingHost => "正在核对原会话的后台连接与运行版本…",
                     LocalSoftwareStage.Running => $"正在{action} NPEduTools {version}…",
                     _ => "正在核对本机结果…"
@@ -982,11 +982,12 @@ namespace NPDownloader.App
             OperationResultText.Text = DescribeOperationResult(feedback, confirmed, interrupted);
             OperationResultText.Visibility = OperationResultText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             OperationResultTitle.ToolTip = feedback.Result?.UpgradeDiagnostic ?? (confirmed ? feedback.Result?.Message : null);
-            OperationResultAction.Content = pending ? "核对本机" : interrupted ? "重新下载" : "重试";
+            bool checkHost = feedback.Result?.HostReady == false;
+            OperationResultAction.Content = checkHost ? "重新核对后台" : pending ? "核对本机" : interrupted ? "重新下载" : "重试";
             bool retryBuiltIn = feedback.BuiltInVersion is not null &&
                 _snapshot is { InstallationState: "NOT_INSTALLED", BlockReason: null };
             bool retry = !confirmed && (feedback.RetryRelease is not null || retryBuiltIn);
-            OperationResultAction.Visibility = pending || retry ? Visibility.Visible : Visibility.Collapsed;
+            OperationResultAction.Visibility = pending || checkHost || retry ? Visibility.Visible : Visibility.Collapsed;
             OperationResultAction.IsEnabled = !_recheckingCatalog && (pending || !_reading);
             OperationResultDismiss.Visibility = !confirmed && (!pending || _checkedPendingResult) ? Visibility.Visible : Visibility.Collapsed;
             OperationResultDismiss.Content = pending ? "返回软件操作" : "关闭提示";
@@ -1023,7 +1024,8 @@ namespace NPDownloader.App
             if (_disposed || _service is null || _operation != ActiveOperation.None || _recheckingCatalog ||
                 _operationFeedback is not { } feedback) return;
 
-            if (feedback.Result is { Outcome: LocalSoftwareOutcome.NeedsInspection } pending)
+            if (feedback.Result is { } pending &&
+                (pending.Outcome == LocalSoftwareOutcome.NeedsInspection || pending.HostReady == false))
             {
                 StopCatalogRead();
                 _operation = ActiveOperation.Checking;

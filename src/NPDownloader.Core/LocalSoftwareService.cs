@@ -73,16 +73,19 @@ namespace NPDownloader.Core
     public sealed class LocalSoftwareResult
     {
         internal LocalSoftwareResult(string message, LocalSoftwareOutcome outcome = LocalSoftwareOutcome.BeforeNative,
-            string? savedPath = null, LocalSoftwareAttempt? attempt = null, LocalInstallation? observed = null)
-        { Message = message; Outcome = outcome; SavedPath = savedPath; Attempt = attempt; Observed = observed; }
+            string? savedPath = null, LocalSoftwareAttempt? attempt = null, LocalInstallation? observed = null,
+            bool? hostReady = null)
+        { HostReady = hostReady; Message = message; Outcome = outcome; SavedPath = savedPath; Attempt = attempt; Observed = observed; }
         internal LocalSoftwareResult(string message, bool succeeded, string? savedPath = null)
             : this(message, succeeded ? LocalSoftwareOutcome.Confirmed : LocalSoftwareOutcome.BeforeNative, savedPath) { }
         public string Message { get; }
         public LocalSoftwareOutcome Outcome { get; }
         public bool Succeeded => Outcome == LocalSoftwareOutcome.Confirmed;
-        public bool RestartUnconfirmed => Succeeded && Attempt?.RestartUnconfirmed == true;
+        // A later pipe probe can resolve slow startup, never Setup's session/task warning.
+        internal bool? HostReady { get; }
+        public bool RestartUnconfirmed => Succeeded && (HostReady == false || Attempt?.RestartUnconfirmed == true);
         internal string? UpgradeDiagnostic => Attempt?.UpgradeContext is { } context
-            ? $"{context} · {Attempt.ResultCode}" : null;
+            ? $"{context} · {Attempt.ResultCode}" + (HostReady is null ? "" : HostReady.Value ? "_HOST_OK" : "_HOST_PENDING") : null;
         public string? SavedPath { get; }
         internal LocalSoftwareAttempt? Attempt { get; }
         internal LocalInstallation? Observed { get; }
@@ -235,7 +238,8 @@ namespace NPDownloader.Core
             }, token), token);
 
         public Task<LocalSoftwareResult> RecheckAsync(LocalSoftwareResult previous, CancellationToken token) =>
-            previous is { Outcome: LocalSoftwareOutcome.NeedsInspection, Attempt: { } attempt }
+            previous is { Attempt: { } attempt } &&
+            (previous.Outcome == LocalSoftwareOutcome.NeedsInspection || previous.HostReady == false)
                 ? Task.Run(() => CheckRestoredHostAsync(InspectAttempt(attempt, "已重新核对本机。"), null), token)
                 : throw new ArgumentException("A pending local operation is required.", nameof(previous));
 
@@ -300,13 +304,12 @@ namespace NPDownloader.Core
                 catch (Exception error) when (IsServiceError(error) || error is TimeoutException) { }
             }
             // A pipe reply cannot override Setup's warning about desktop/task recovery.
-            attempt.RestartUnconfirmed |= !ready;
-            attempt.ResultCode += ready ? "_HOST_OK" : "_HOST_PENDING";
-            if (ready && !attempt.RestartUnconfirmed) return result;
+            if (ready && !attempt.RestartUnconfirmed)
+                return new(result.Message, result.Outcome, attempt: attempt, observed: result.Observed, hostReady: true);
             return new($"版本 {attempt.Version} 的文件已核对。" +
                 (ready ? "后台版本一致，原桌面或登录启动登记待确认。" : "原会话的后台连接或运行版本待确认。") +
                 "请打开 NPEduTools 核对，无需重复安装。", LocalSoftwareOutcome.Confirmed,
-                attempt: attempt, observed: result.Observed);
+                attempt: attempt, observed: result.Observed, hostReady: ready);
         }
 
         private LocalSoftwareResult InspectAttempt(LocalSoftwareAttempt attempt, string? note)
@@ -472,6 +475,11 @@ namespace NPDownloader.Core
             UpdateException { Code: "REPAIR_EXIT_REQUIRED" } => "同版本修复前请保存课堂工作并从托盘完整退出。",
             UpdateException { Code: "LOCAL_UPGRADE_BUSY" } => "课堂仍在使用。请等待录课保存、结束自习，关闭编辑或管理窗口后重试。",
             UpdateException { Code: "LOCAL_UPGRADE_POLICY" } => "管理验证未通过或学校策略不允许。请在原桌面完成验证，或联系管理员。",
+            UpdateException { Code: "LOCAL_UPGRADE_RECOVERY" } => "更新中断，原会话或守护恢复待核对。请管理员检查维护记录。",
+            UpdateException { Code: "LOCAL_UPGRADE_SNAPSHOT" } => "原安装文件被占用或发生变化，未开始写入。请等待文件释放后重试。",
+            UpdateException { Code: "LOCAL_UPGRADE_NO_REPLY" } => "未收到原桌面答复。请查看 NPEduTools 管理验证窗口及后台连接，本次未更新。",
+            UpdateException { Code: "LOCAL_UPGRADE_EXPIRED" } => "准备时间过长，本次未更新。请重新发起更新并完成验证。",
+            UpdateException { Code: "LOCAL_UPGRADE_EXIT_TIMEOUT" } => "原程序未及时退出，未开始写入。请先核对原桌面与后台状态。",
             UpdateException { Code: "LOCAL_UPGRADE_TIMEOUT" } => "交接等待超时。请检查原桌面的验证窗口和后台响应后重试。",
             UpdateException { Code: "LOCAL_UPGRADE_UNAVAILABLE" } => "未能确认原桌面与后台的连接。请在原账号打开 NPEduTools 并检查登录启动登记。",
             UpdateException { Code: "LOCAL_UPGRADE_PREFLIGHT" } => "安装前检查未通过。请核对原安装目录和系统权限。",

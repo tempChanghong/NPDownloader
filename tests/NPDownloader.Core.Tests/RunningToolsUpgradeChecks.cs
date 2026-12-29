@@ -129,6 +129,7 @@ internal static partial class Program
         int probes = 0;
         service.ReadHostVersionAsync = _ => { probes++; return Task.FromResult(New); };
         foreach (var (stage, guidance) in new[] { ("BUSY", "录课"), ("POLICY", "管理验证"),
+            ("RECOVERY", "守护恢复"), ("SNAPSHOT", "占用"), ("NO_REPLY", "原桌面"), ("EXPIRED", "重新发起"), ("EXIT_TIMEOUT", "未及时退出"),
             ("TIMEOUT", "超时"), ("UNAVAILABLE", "原桌面"), ("CHECK_RELEASE", "组件") })
         {
             platform.HandoffFailure = WindowsLocalSoftware.PreparationFailure(id, id.ToString("N") + ":" + stage);
@@ -163,7 +164,26 @@ internal static partial class Program
             var result = await service.InstallAsync(snapshot.Latest, Old, progress, token);
             Check(result.Succeeded && result.RestartUnconfirmed && result.Message.Contains("无需重复安装"),
                 "stale Host, timeout or incomplete task restoration was presented as a clean restart");
+            if (result.HostReady == false)
+            {
+                int requests = platform.InstallRequests;
+                service.ReadHostVersionAsync = _ => Task.FromResult(New);
+                var rechecked = await service.RecheckAsync(result, token);
+                Check(rechecked.Succeeded && !rechecked.RestartUnconfirmed && result.RestartUnconfirmed &&
+                    rechecked.UpgradeDiagnostic.Contains("HOST_OK") && !rechecked.UpgradeDiagnostic.Contains("HOST_PENDING") &&
+                    platform.InstallRequests == requests, "slow Host recovery should clear only the pipe warning without reinstalling");
+            }
         }
+        platform.SeedRegisteredInstallation();
+        platform.InstallExit = WindowsLocalSoftware.RestartUnconfirmedExitCode;
+        service.ReadHostVersionAsync = _ => throw new TimeoutException();
+        var bothPending = await service.InstallAsync(snapshot.Latest, Old, progress, token);
+        int previousRequests = platform.InstallRequests;
+        service.ReadHostVersionAsync = _ => Task.FromResult(New);
+        var onlyTasksPending = await service.RecheckAsync(bothPending, token);
+        Check(onlyTasksPending.RestartUnconfirmed && onlyTasksPending.HostReady == true &&
+            onlyTasksPending.Message.Contains("登录启动登记") && platform.InstallRequests == previousRequests,
+            "a late matching pipe reply must not clear Setup's original desktop/task warning");
         Console.WriteLine("PASS running Tools upgrades negotiate verified cloud/local handoff, correlated errors, restored Host and busy gates.");
     }
 }

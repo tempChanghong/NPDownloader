@@ -183,6 +183,7 @@ namespace NPDownloader.Core
             if (value is null || !value.StartsWith(prefix, StringComparison.Ordinal)) return null;
             string stage = value.Substring(prefix.Length);
             return stage is "BUSY" or "POLICY" or "TIMEOUT" or "UNAVAILABLE" or "HANDOFF" or "PREFLIGHT" or "CHECK_RELEASE"
+                or "RECOVERY" or "SNAPSHOT" or "NO_REPLY" or "EXPIRED" or "EXIT_TIMEOUT"
                 ? "LOCAL_UPGRADE_" + stage : null;
         }
 
