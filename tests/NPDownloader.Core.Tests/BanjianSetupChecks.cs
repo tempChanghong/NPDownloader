@@ -33,6 +33,10 @@ internal static partial class Program
         var next = BanjianSetupRelease.Verify(preview, Sign(key, preview), publisher);
         Check(next.FileVersion > previous.FileVersion && next.FileName == "Banjian-1.1.0-p.1-win-x64-setup.exe",
             "Banjian 27H1P signed installer advances from 27H1APv2");
+        var previewV2 = MakeManifest("1.1.0-p.2", "1.1.0.4");
+        var latest = BanjianSetupRelease.Verify(previewV2, Sign(key, previewV2), publisher);
+        Check(latest.FileVersion > next.FileVersion && latest.FileName == "Banjian-1.1.0-p.2-win-x64-setup.exe",
+            "Banjian 27H1Pv2 signed installer advances from 27H1P");
         Reject(() => BanjianSetupRelease.Verify(manifest, Sign(foreignKey, manifest), publisher), "foreign Banjian signing key was accepted");
         var otherProduct = MakeManifest("1.0.0-rc.1", "1.0.0.1", "NPEduConsole");
         Reject(() => BanjianSetupRelease.Verify(otherProduct, Sign(key, otherProduct), publisher), "other product accepted on Banjian channel");

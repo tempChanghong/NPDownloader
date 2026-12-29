@@ -813,12 +813,17 @@ namespace NPDownloader.App
 
             bool inProgress = _operation != ActiveOperation.None;
             bool showLocalUpdate = _localUpdatePreview is not null && !inProgress;
+            if (snapshot?.InstallationState is not ("INSTALLED" or "REINSTALL")) _repairDetails = false;
+            RenderRepair(snapshot, localBusy);
             bool showSchoolConfirm = _confirmingUninstall && snapshot?.UninstallProtection != "UNMANAGED";
             bool showConfirm = _confirmingUninstall && !showSchoolConfirm && !localBusy &&
                 snapshot is { InstallationState: "INSTALLED", InstalledVersion: not null, BlockReason: null };
+            // A previous successful operation must not hide newly detected damage.
+            if (snapshot?.InstallationIssue is not null && _operationFeedback?.Result?.Succeeded == true)
+                _operationFeedback = null;
             bool showResult = _operationFeedback is not null && !inProgress && !showConfirm && !showSchoolConfirm && !showLocalUpdate;
             bool hasOperationState = inProgress || showConfirm || showSchoolConfirm || showLocalUpdate || showResult;
-            bool normalActions = !inProgress && !showConfirm && !showSchoolConfirm && !showLocalUpdate &&
+            bool normalActions = !_repairDetails && !inProgress && !showConfirm && !showSchoolConfirm && !showLocalUpdate &&
                 (!showResult || _operationFeedback?.Result?.Outcome == LocalSoftwareOutcome.Confirmed);
 
             ProgressPanel.Visibility = inProgress ? Visibility.Visible : Visibility.Collapsed;
@@ -856,7 +861,7 @@ namespace NPDownloader.App
 
             bool isInstalled = snapshot.InstallationState == "INSTALLED" && !string.IsNullOrWhiteSpace(snapshot.InstalledVersion);
             bool isNotInstalled = snapshot.InstallationState == "NOT_INSTALLED";
-            bool isUnknown = !isInstalled && !isNotInstalled;
+            bool isUnknown = !isInstalled && !isNotInstalled && !snapshot.NeedsReinstall;
             bool blocked = !string.IsNullOrWhiteSpace(snapshot.BlockReason);
             var latest = snapshot.Latest;
             string? builtInVersion = _service?.BuiltInVersion;
@@ -869,6 +874,7 @@ namespace NPDownloader.App
             BlockNoticeBorder.Visibility = blocked && normalActions ? Visibility.Visible : Visibility.Collapsed;
             BlockNoticeText.Text = !blocked ? "" : snapshot.CanStartInstall
                 ? "可直接更新。安装前会核对课堂占用和管理权限，交接成功后自动恢复原会话。"
+                : snapshot.WaitingForToolsExit && snapshot.NeedsReinstall ? "请先退出 NPEduTools，再刷新并重新安装。"
                 : snapshot.WaitingForToolsExit ? WindowsLocalSoftware.LegacyHint
                 : $"当前暂不可安装、更新或卸载：{snapshot.BlockReason}";
 
@@ -896,7 +902,9 @@ namespace NPDownloader.App
             InstallBuiltInButton.IsEnabled = !localBusy && !blocked;
             InstallBuiltInButton.Style = productAction;
 
-            OpenButton.Visibility = normalActions && isInstalled ? Visibility.Visible : Visibility.Collapsed;
+            RepairDetailsButton.Visibility = normalActions && snapshot.InstallationIssue is not null ? Visibility.Visible : Visibility.Collapsed;
+            RepairDetailsButton.Content = snapshot.NeedsReinstall ? "重新安装" : "查看详情";
+            OpenButton.Visibility = normalActions && isInstalled && snapshot.InstallationIssue is null ? Visibility.Visible : Visibility.Collapsed;
             OpenButton.IsEnabled = !localBusy;
             OpenButton.Style = snapshot.HasUpdate ? (Style)FindResource("TouchAction") : productAction;
 
@@ -905,7 +913,7 @@ namespace NPDownloader.App
 
             MoreActionsButton.Visibility = normalActions && isInstalled ? Visibility.Visible : Visibility.Collapsed;
             UninstallMenuItem.IsEnabled = normalActions && !localBusy && !NeedsInspection && CanBeginUninstall(snapshot);
-            MoreActionsButton.IsEnabled = !localBusy && (UninstallMenuItem.IsEnabled || CanImportLocalUpdate);
+            MoreActionsButton.IsEnabled = !localBusy && (UninstallMenuItem.IsEnabled || CanImportLocalUpdate || RepairMenuItem.IsEnabled);
 
             ArrangeActions(ActualWidth);
         }
@@ -1096,7 +1104,8 @@ namespace NPDownloader.App
 
         private void FocusNormalAction()
         {
-            if (PrimaryActionButton.IsVisible && PrimaryActionButton.IsEnabled &&
+            if (RepairDetailsButton.IsVisible && RepairDetailsButton.IsEnabled) RepairDetailsButton.Focus();
+            else if (PrimaryActionButton.IsVisible && PrimaryActionButton.IsEnabled &&
                 (_snapshot?.HasUpdate == true || _service?.BuiltInVersion is null)) PrimaryActionButton.Focus();
             else if (OpenButton.IsVisible && OpenButton.IsEnabled) OpenButton.Focus();
             else if (InstallBuiltInButton.IsVisible && InstallBuiltInButton.IsEnabled) InstallBuiltInButton.Focus();
@@ -1105,6 +1114,13 @@ namespace NPDownloader.App
 
         private void RenderBadgeAndSummary(LocalSoftwareSnapshot snapshot, string? builtInVersion, bool isNotInstalled, bool isUnknown)
         {
+            if (snapshot.InstallationIssue is not null)
+            {
+                SetBadge("安装异常", BadgeErrorFg);
+                StatusSummaryText.Text = snapshot.NeedsReinstall ? "原安装不完整，可直接重新安装，无需先卸载。" :
+                    "部分程序文件缺失或无法读取，可能影响录课和课堂管理。";
+                return;
+            }
             if (isUnknown)
             {
                 SetBadge("安装状态未知", BadgeErrorFg);
@@ -1181,7 +1197,8 @@ namespace NPDownloader.App
         private static string FormatVersionLine(LocalSoftwareSnapshot snapshot, string? builtInVersion, bool isInstalled, bool isUnknown)
         {
             var parts = new System.Collections.Generic.List<string>(3);
-            if (isUnknown) parts.Add("本机安装版本待核对");
+            if (snapshot.NeedsReinstall) parts.Add(snapshot.InstalledVersion == "0.0.0.0" ? "原安装已移除" : $"原版本 {snapshot.InstalledVersion}");
+            else if (isUnknown) parts.Add("本机安装版本待核对");
             else if (isInstalled) parts.Add($"本机 {snapshot.InstalledVersion}");
             if (!string.IsNullOrWhiteSpace(builtInVersion)) parts.Add($"内置 {builtInVersion}");
             if (snapshot.Latest is { } latest)
