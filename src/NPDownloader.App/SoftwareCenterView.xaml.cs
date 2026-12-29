@@ -872,8 +872,9 @@ namespace NPDownloader.App
             StatusSummaryText.Visibility = !hasOperationState && StatusSummaryText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             BlockNoticeBorder.Visibility = blocked && normalActions ? Visibility.Visible : Visibility.Collapsed;
-            BlockNoticeText.Text = !blocked ? "" : snapshot.CanStartInstall
+            BlockNoticeText.Text = !blocked ? "" : snapshot.CanStartInstall && snapshot.HasUpdate
                 ? "可直接更新。安装前会核对课堂占用和管理权限，交接成功后自动恢复原会话。"
+                : snapshot.CanStartInstall ? "新版可申请交接并自动恢复原会话。同版修复前请保存工作并从托盘完整退出。"
                 : snapshot.WaitingForToolsExit && snapshot.NeedsReinstall ? "请先退出 NPEduTools，再刷新并重新安装。"
                 : snapshot.WaitingForToolsExit ? WindowsLocalSoftware.LegacyHint
                 : $"当前暂不可安装、更新或卸载：{snapshot.BlockReason}";

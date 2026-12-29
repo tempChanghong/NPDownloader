@@ -15,6 +15,17 @@ internal static partial class Program
 {
     private static async Task VerifyRunningToolsUpgradeAsync(string home, RSA key, Release old, Release legacyTarget)
     {
+        string Runtime(params (string, string, int)[] instances) => WindowsLocalSoftware.ClassifyRuntime(home, 7, instances);
+        var app = ("NPEduTools.App", Path.Combine(home, @"app\NPEduTools.App.exe"), 7);
+        var host = ("NPEduTools.Host", Path.Combine(home, @"app\host\NPEduTools.Host.exe"), 7);
+        Check(Runtime() is null && Runtime(app, host) == WindowsLocalSoftware.RunningHint, "idle or owned pair misclassified");
+        foreach (var hint in new[] { Runtime(app), Runtime(host), Runtime(app, host, host),
+            Runtime(app, (host.Item1, host.Item2, 8)), Runtime(app, (host.Item1, null, 7)),
+            Runtime(host, (app.Item1, home + @"-copy\app\NPEduTools.App.exe", 7)) })
+            Check(hint == WindowsLocalSoftware.RuntimeHint, "ambiguous runtime permitted automatic handoff");
+        Check(Runtime(app, host, ("NPEduTools.Recorder", "recorder.exe", 7))?.Contains("录制") == true,
+            "active recording tool not identified");
+
         // Save an inert PE with a real FileDescription resource so both Windows' version reader
         // and the exact executable bytes covered by the release signature are exercised.
         const string fixtureFile = "running-upgrade-fixture.dll";
@@ -127,20 +138,29 @@ internal static partial class Program
         platform.SeedRegisteredInstallation();
         platform.InstallExit = 0;
         int probes = 0;
-        service.ReadHostVersionAsync = _ => { probes++; return Task.FromResult(New); };
         foreach (var (stage, guidance) in new[] { ("BUSY", "录课"), ("POLICY", "管理验证"),
+            ("DRAFT", "ClassIsland"), ("WINDOW", "窗口"), ("RECORDING", "录像"),
+            ("STUDY", "自习"), ("ACTIVITY", "课堂操作"), ("RUNTIME", "会话"),
             ("RECOVERY", "守护恢复"), ("SNAPSHOT", "占用"), ("NO_REPLY", "原桌面"), ("EXPIRED", "重新发起"), ("EXIT_TIMEOUT", "未及时退出"),
             ("TIMEOUT", "超时"), ("UNAVAILABLE", "原桌面"), ("CHECK_RELEASE", "组件") })
         {
+            probes = 0;
+            bool late = stage is "RECOVERY" or "CHECK_RELEASE" or "EXIT_TIMEOUT";
+            service.ReadHostVersionAsync = _ => { probes++; return Task.FromResult(New); };
             platform.HandoffFailure = WindowsLocalSoftware.PreparationFailure(id, id.ToString("N") + ":" + stage);
             var failed = await service.InstallAsync(snapshot.Latest, Old, progress, token);
             Check(failed.Outcome == LocalSoftwareOutcome.NeedsInspection && failed.Message.Contains(guidance) &&
                 failed.UpgradeDiagnostic.Contains("LOCAL_UPGRADE_" + stage) && failed.ObservedVersion == Old,
                 "handoff lost its reason or installed on " + stage);
             int requests = platform.InstallRequests;
-            Check((await service.RecheckAsync(failed, token)).Message.Contains(guidance) &&
-                platform.InstallRequests == requests && probes == 0, "inspection repeated a failed handoff");
+            Check(probes == (late ? 1 : 0) && (!late || failed.HostReady == false), "wrong Host accepted on rollback");
+            service.ReadHostVersionAsync = _ => { probes++; return Task.FromResult(Old); };
+            var inspected = await service.RecheckAsync(failed, token);
+            Check(!inspected.Succeeded && inspected.Message.Contains(guidance) && (!late || inspected.HostReady == true) &&
+                platform.InstallRequests == requests && probes == (late ? 2 : 0), "inspection repeated or lost a failed handoff");
         }
+        probes = 0;
+        service.ReadHostVersionAsync = _ => { probes++; return Task.FromResult(New); };
         platform.HandoffFailure = null;
         platform.InstallExit = 7;
         var generic = await service.InstallAsync(snapshot.Latest, Old, progress, token);
@@ -168,6 +188,11 @@ internal static partial class Program
             {
                 int requests = platform.InstallRequests;
                 service.ReadHostVersionAsync = _ => Task.FromResult(New);
+                platform.ToolsRunning = false;
+                var missingPair = await service.RecheckAsync(result, token);
+                Check(missingPair.RestartUnconfirmed && platform.InstallRequests == requests,
+                    "a pipe reply without the desktop pair cleared a restart warning");
+                platform.ToolsRunning = true;
                 var rechecked = await service.RecheckAsync(result, token);
                 Check(rechecked.Succeeded && !rechecked.RestartUnconfirmed && result.RestartUnconfirmed &&
                     rechecked.UpgradeDiagnostic.Contains("HOST_OK") && !rechecked.UpgradeDiagnostic.Contains("HOST_PENDING") &&

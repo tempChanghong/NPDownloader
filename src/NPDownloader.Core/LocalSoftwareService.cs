@@ -64,6 +64,7 @@ namespace NPDownloader.Core
         internal string? ManifestHash { get; } = manifestHash;
         internal bool RestartUnconfirmed { get; set; } = restartUnconfirmed;
         internal bool ExpectHost { get; set; }
+        internal string? OriginalVersion { get; set; }
         internal string? UpgradeContext { get; set; }
         internal string ResultCode { get; set; } = "PREPARE";
         internal string? FailureNote { get; set; }
@@ -219,6 +220,7 @@ namespace NPDownloader.Core
             var attempt = new LocalSoftwareAttempt(version, before?.Root, verified.PackageManifestSha256)
             {
                 ExpectHost = localUpgrade && live.WaitingForToolsExit,
+                OriginalVersion = before?.Version,
                 UpgradeContext = before is null ? null :
                     $"{(expectedReleaseIdentity is null ? "在线更新" : "本地导入")} · {before.Version} → {version} · 原目录 · " +
                     $"本机协议 {(live.SupportsRunningUpgrade ? 1 : 0)} · 安装包协议 {(verified.SupportsRunningUpgrade ? 1 : 0)}"
@@ -294,20 +296,30 @@ namespace NPDownloader.Core
 
         private async Task<LocalSoftwareResult> CheckRestoredHostAsync(LocalSoftwareResult result, IProgress<LocalSoftwareStage>? stage)
         {
-            if (!result.Succeeded || result.Attempt is not { ExpectHost: true } attempt) return result;
+            if (result.Attempt is not { ExpectHost: true } attempt) return result;
+            // Only a late failure can have interrupted a running pair. A probe never proves installation.
+            if (!result.Succeeded && (attempt.ResultCode is not ("LOCAL_UPGRADE_RECOVERY" or "LOCAL_UPGRADE_EXIT_TIMEOUT"
+                    or "LOCAL_UPGRADE_CHECK_RELEASE") || result.Observed is not { State: "INSTALLED", Installation: { } original }
+                || original.Version != attempt.OriginalVersion || attempt.OriginalRoot is null
+                || !FileSafety.SamePath(original.Root, attempt.OriginalRoot))) return result;
+            string? expected = result.Succeeded ? attempt.Version : attempt.OriginalVersion;
             stage?.Report(LocalSoftwareStage.CheckingHost);
             bool ready = false;
-            if (ReadHostVersionAsync is { } read)
+            // A pipe reply alone cannot establish that the original desktop is still present.
+            if (result.Observed?.WaitingForToolsExit == true && ReadHostVersionAsync is { } read)
             {
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-                try { ready = await read(deadline.Token).ConfigureAwait(false) == attempt.Version; }
+                try { ready = await read(deadline.Token).ConfigureAwait(false) == expected; }
                 catch (Exception error) when (IsServiceError(error) || error is TimeoutException) { }
             }
+            if (!result.Succeeded)
+                return new(result.Message + (ready ? $"原版后台 {expected} 已响应。" : "原版后台仍待核对。"),
+                    result.Outcome, attempt: attempt, observed: result.Observed, hostReady: ready);
             // A pipe reply cannot override Setup's warning about desktop/task recovery.
             if (ready && !attempt.RestartUnconfirmed)
                 return new(result.Message, result.Outcome, attempt: attempt, observed: result.Observed, hostReady: true);
             return new($"版本 {attempt.Version} 的文件已核对。" +
-                (ready ? "后台版本一致，原桌面或登录启动登记待确认。" : "原会话的后台连接或运行版本待确认。") +
+                (ready ? "后台版本一致，原桌面或登录启动登记待确认。" : "原会话的桌面、后台连接或运行版本待确认。") +
                 "请打开 NPEduTools 核对，无需重复安装。", LocalSoftwareOutcome.Confirmed,
                 attempt: attempt, observed: result.Observed, hostReady: ready);
         }
@@ -473,6 +485,12 @@ namespace NPDownloader.Core
             UpdateException { Code: "TOOLS_EXIT_REQUIRED" } => WindowsLocalSoftware.LegacyHint,
             UpdateException { Code: "PACKAGE_EXIT_REQUIRED" } => WindowsLocalSoftware.LegacyPackageHint,
             UpdateException { Code: "REPAIR_EXIT_REQUIRED" } => "同版本修复前请保存课堂工作并从托盘完整退出。",
+            UpdateException { Code: "LOCAL_UPGRADE_DRAFT" } => "请先保存或还原 ClassIsland 路径，再更新。",
+            UpdateException { Code: "LOCAL_UPGRADE_WINDOW" } => "请先处理桌面通知、关闭编辑或管理窗口，并移开侧栏焦点后重试。",
+            UpdateException { Code: "LOCAL_UPGRADE_RECORDING" } => "正在录课或保存录像。请等待保存完成后重试。",
+            UpdateException { Code: "LOCAL_UPGRADE_STUDY" } => "自习或考试进行中。请在结束后重试。",
+            UpdateException { Code: "LOCAL_UPGRADE_ACTIVITY" } => "课堂操作尚未完成。请等待操作结束后重试。",
+            UpdateException { Code: "LOCAL_UPGRADE_RUNTIME" } => WindowsLocalSoftware.RuntimeHint,
             UpdateException { Code: "LOCAL_UPGRADE_BUSY" } => "课堂仍在使用。请等待录课保存、结束自习，关闭编辑或管理窗口后重试。",
             UpdateException { Code: "LOCAL_UPGRADE_POLICY" } => "管理验证未通过或学校策略不允许。请在原桌面完成验证，或联系管理员。",
             UpdateException { Code: "LOCAL_UPGRADE_RECOVERY" } => "更新中断，原会话或守护恢复待核对。请管理员检查维护记录。",

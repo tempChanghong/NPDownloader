@@ -75,7 +75,7 @@ namespace NPDownloader.Core
                 var current = _platform.Inspect();
                 if (!WindowsLocalSoftware.SameInstallation(current, original))
                     throw new UpdateException("INSTALLATION_CHANGED");
-                if (current.BlockReason is not null) throw new UpdateException("IN_USE");
+                if (current.BlockReason is not null) throw new UpdateException(current.WaitingForToolsExit ? "REPAIR_EXIT_REQUIRED" : "IN_USE");
             }
         }
     }

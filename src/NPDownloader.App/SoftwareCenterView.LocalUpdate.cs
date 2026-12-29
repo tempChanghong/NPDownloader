@@ -163,6 +163,8 @@ namespace NPDownloader.App
                 ? "Windows 确认后会自动请求交接。请留意 NPEduTools 的管理验证窗口。"
                 : "更新包已暂存到本机，拔出 U 盘也可继续。" :
                 _readingLocal ? "正在核对本机安装状态…" :
+                _snapshot is { WaitingForToolsExit: true } && (preview.IsRepair || preview.IsReinstall)
+                    ? "修复或重新安装前请保存工作并从托盘完整退出，再刷新重试。" :
                 _snapshot is { WaitingForToolsExit: true, CanStartInstall: false } ? WindowsLocalSoftware.LegacyHint :
                 _snapshot is { WaitingForToolsExit: true } && !preview.SupportsRunningUpgrade ? WindowsLocalSoftware.LegacyPackageHint :
                 _snapshot?.BlockReason ?? "本机安装状态已变化，请取消后重新核对。";

@@ -1,6 +1,9 @@
 #nullable enable
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.Serialization;
@@ -55,14 +58,14 @@ namespace NPDownloader.Core
                 var installed = ReadLocalInstallation(app != null, app?.GetValue("Publisher"), app?.GetValue("InstallLocation"),
                     app?.GetValue("Inno Setup: App Path"), installer != null, installer?.GetValue("InstallerVersion"),
                     installer?.GetValue("ManagedUninstallRoot"), installer?.GetValue("LocalUpgradeProtocol") is 1);
-                bool running = ProductRunning();
+                string? runtime = RuntimeBlock(installed?.Root);
                 if (installed is null)
-                    return running ? new("UNKNOWN", blockReason: "检测到正在运行的 NPEduTools，但找不到安装登记。请先核对是否使用了便携版。")
+                    return runtime != null ? new("UNKNOWN", blockReason: "检测到正在运行的 NPEduTools，但找不到安装登记。请先核对是否使用了便携版。")
                         : new("NOT_INSTALLED");
                 bool reinstall = installed.ReinstallReason != null;
                 string protection = reinstall ? "UNKNOWN" : ReadUninstallProtection(installed, installer);
                 return new(reinstall ? "REINSTALL" : "INSTALLED", installed, ManagedOperationPresent() ?
-                    "本机已有待处理的学校维护。请到「学校维护」核对后重试。" : running ? RunningHint : null,
+                    "本机已有待处理的学校维护。请到「学校维护」核对后重试。" : runtime,
                     protection, !reinstall && installer?.GetValue("LocalUpgradeProtocol") is 1,
                     installed.ReinstallReason ?? InspectComponents(installed));
             }
@@ -183,6 +186,7 @@ namespace NPDownloader.Core
             if (value is null || !value.StartsWith(prefix, StringComparison.Ordinal)) return null;
             string stage = value.Substring(prefix.Length);
             return stage is "BUSY" or "POLICY" or "TIMEOUT" or "UNAVAILABLE" or "HANDOFF" or "PREFLIGHT" or "CHECK_RELEASE"
+                or "DRAFT" or "WINDOW" or "RECORDING" or "STUDY" or "ACTIVITY" or "RUNTIME"
                 or "RECOVERY" or "SNAPSHOT" or "NO_REPLY" or "EXPIRED" or "EXIT_TIMEOUT"
                 ? "LOCAL_UPGRADE_" + stage : null;
         }
@@ -275,15 +279,59 @@ namespace NPDownloader.Core
               installed.ReinstallReason == expected.ReinstallReason && installed.Version == expected.Version &&
               FileSafety.SamePath(installed.Root, expected.Root);
 
-        private static bool ProductRunning()
+        internal const string RuntimeHint = "无法核实同一安装、同一会话的桌面与后台。请核对其他会话或副本，并在原会话中检查后台连接。";
+        private const string AppName = "NPEduTools.App", HostName = "NPEduTools.Host";
+
+        // Request only PROCESS_QUERY_LIMITED_INFORMATION, including for an elevated Host.
+        [DllImport("kernel32.dll")]
+        private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int processId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool QueryFullProcessImageName(SafeProcessHandle process, uint flags, StringBuilder path, ref int size);
+
+        private static string? RuntimeBlock(string? root)
         {
-            foreach (string name in new[] { "NPEduTools.App", "NPEduTools.Host", "NPEduTools.Recorder", "NPEduTools.Admin" })
+            using var current = Process.GetCurrentProcess();
+            var instances = new List<(string Name, string? Image, int Session)>();
+            foreach (string name in new[] { AppName, HostName, "NPEduTools.Recorder", "NPEduTools.Admin",
+                "NPEduTools.ClassIsland.Admin", "NPEduTools.PowerPoint.Diagnostics", "NPEduTools.Camera", "NPEduTools.Cli" })
             {
                 var processes = Process.GetProcessesByName(name);
-                foreach (var process in processes) process.Dispose();
-                if (processes.Length != 0) return true;
+                try
+                {
+                    foreach (var process in processes)
+                    {
+                        using var handle = OpenProcess(0x1000, false, process.Id);
+                        var path = new StringBuilder(32768);
+                        int size = path.Capacity;
+                        if (handle.IsInvalid || !QueryFullProcessImageName(handle, 0, path, ref size)) return RuntimeHint;
+                        instances.Add((name, path.ToString(), process.SessionId));
+                    }
+                }
+                finally { foreach (var process in processes) process.Dispose(); }
             }
-            return false;
+            return ClassifyRuntime(root, current.SessionId, instances);
+        }
+
+        // Matching paths alone cannot establish account ownership. Setup checks both SIDs and tasks.
+        internal static string? ClassifyRuntime(string? root, int session,
+            IEnumerable<(string Name, string? Image, int Session)> instances)
+        {
+            int apps = 0, hosts = 0;
+            foreach (var instance in instances)
+            {
+                if (session <= 0 || root is null || instance.Session != session || string.IsNullOrEmpty(instance.Image))
+                    return RuntimeHint;
+                if (instance.Name != AppName && instance.Name != HostName)
+                    return "录制或管理工具仍在运行。请等待保存完成并关闭相关工具后重试。";
+                string relative = instance.Name == AppName ? @"app\NPEduTools.App.exe" : @"app\Host\NPEduTools.Host.exe";
+                if (!string.Equals(instance.Image, Path.Combine(root, relative), StringComparison.OrdinalIgnoreCase))
+                    return RuntimeHint;
+                if (instance.Name == AppName) apps++;
+                else hosts++;
+            }
+            if (apps == 0 && hosts == 0) return null;
+            return apps == 1 && hosts == 1 ? RunningHint : RuntimeHint;
         }
 
         private static bool ManagedOperationPresent()
