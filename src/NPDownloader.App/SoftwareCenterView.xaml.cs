@@ -813,12 +813,17 @@ namespace NPDownloader.App
 
             bool inProgress = _operation != ActiveOperation.None;
             bool showLocalUpdate = _localUpdatePreview is not null && !inProgress;
+            if (snapshot?.InstallationState != "INSTALLED") _repairDetails = false;
+            RenderRepair(snapshot, localBusy);
             bool showSchoolConfirm = _confirmingUninstall && snapshot?.UninstallProtection != "UNMANAGED";
             bool showConfirm = _confirmingUninstall && !showSchoolConfirm && !localBusy &&
                 snapshot is { InstallationState: "INSTALLED", InstalledVersion: not null, BlockReason: null };
+            // A previous successful operation must not hide newly detected damage.
+            if (snapshot?.InstallationIssue is not null && _operationFeedback?.Result?.Succeeded == true)
+                _operationFeedback = null;
             bool showResult = _operationFeedback is not null && !inProgress && !showConfirm && !showSchoolConfirm && !showLocalUpdate;
             bool hasOperationState = inProgress || showConfirm || showSchoolConfirm || showLocalUpdate || showResult;
-            bool normalActions = !inProgress && !showConfirm && !showSchoolConfirm && !showLocalUpdate &&
+            bool normalActions = !_repairDetails && !inProgress && !showConfirm && !showSchoolConfirm && !showLocalUpdate &&
                 (!showResult || _operationFeedback?.Result?.Outcome == LocalSoftwareOutcome.Confirmed);
 
             ProgressPanel.Visibility = inProgress ? Visibility.Visible : Visibility.Collapsed;
@@ -895,7 +900,8 @@ namespace NPDownloader.App
             InstallBuiltInButton.IsEnabled = !localBusy && !blocked;
             InstallBuiltInButton.Style = productAction;
 
-            OpenButton.Visibility = normalActions && isInstalled ? Visibility.Visible : Visibility.Collapsed;
+            RepairDetailsButton.Visibility = normalActions && snapshot.InstallationIssue is not null ? Visibility.Visible : Visibility.Collapsed;
+            OpenButton.Visibility = normalActions && isInstalled && snapshot.InstallationIssue is null ? Visibility.Visible : Visibility.Collapsed;
             OpenButton.IsEnabled = !localBusy;
             OpenButton.Style = snapshot.HasUpdate ? (Style)FindResource("TouchAction") : productAction;
 
@@ -904,7 +910,7 @@ namespace NPDownloader.App
 
             MoreActionsButton.Visibility = normalActions && isInstalled ? Visibility.Visible : Visibility.Collapsed;
             UninstallMenuItem.IsEnabled = normalActions && !localBusy && !NeedsInspection && CanBeginUninstall(snapshot);
-            MoreActionsButton.IsEnabled = !localBusy && (UninstallMenuItem.IsEnabled || CanImportLocalUpdate);
+            MoreActionsButton.IsEnabled = !localBusy && (UninstallMenuItem.IsEnabled || CanImportLocalUpdate || RepairMenuItem.IsEnabled);
 
             ArrangeActions(ActualWidth);
         }
@@ -1093,7 +1099,8 @@ namespace NPDownloader.App
 
         private void FocusNormalAction()
         {
-            if (PrimaryActionButton.IsVisible && PrimaryActionButton.IsEnabled &&
+            if (RepairDetailsButton.IsVisible && RepairDetailsButton.IsEnabled) RepairDetailsButton.Focus();
+            else if (PrimaryActionButton.IsVisible && PrimaryActionButton.IsEnabled &&
                 (_snapshot?.HasUpdate == true || _service?.BuiltInVersion is null)) PrimaryActionButton.Focus();
             else if (OpenButton.IsVisible && OpenButton.IsEnabled) OpenButton.Focus();
             else if (InstallBuiltInButton.IsVisible && InstallBuiltInButton.IsEnabled) InstallBuiltInButton.Focus();
@@ -1102,6 +1109,12 @@ namespace NPDownloader.App
 
         private void RenderBadgeAndSummary(LocalSoftwareSnapshot snapshot, string? builtInVersion, bool isNotInstalled, bool isUnknown)
         {
+            if (snapshot.InstallationIssue is not null)
+            {
+                SetBadge("安装异常", BadgeErrorFg);
+                StatusSummaryText.Text = "部分程序文件缺失或无法读取，可能影响录课和课堂管理。";
+                return;
+            }
             if (isUnknown)
             {
                 SetBadge("安装状态未知", BadgeErrorFg);

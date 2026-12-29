@@ -98,5 +98,54 @@ internal static partial class Program
             platform.InstallRequests == 1 && File.ReadAllText(binding) == originalBinding,
             "a signed downgrade reappeared as an installable update");
         Console.WriteLine("PASS removable-media update: pinned signature, staged consent, same install, one native handoff and zero HTTP.");
+
+        var snapshot = await service.ReadLocalAsync(token);
+        foreach (var invalid in new[] { Bundle(old), Bundle(foreign), new byte[] { 1, 2 } })
+        {
+            File.WriteAllBytes(path, invalid);
+            Check((await service.PreviewRepairAsync(snapshot, path, progress, token)).Preview == null,
+                "repair accepted wrong version, foreign signature or malformed archive");
+        }
+        File.WriteAllBytes(path, Bundle(next));
+        Check((await service.PreviewRepairAsync(snapshot, path, progress, token)).FilesMatch &&
+            Directory.GetDirectories(cache, "import-*").Length == 0, "healthy files were offered repair");
+        string host = snapshot.Original.GetHostExecutablePath();
+        File.Delete(host);
+        Check(WindowsLocalSoftware.InspectComponents(snapshot.Original).Contains("NPEduTools.Host.exe"),
+            "missing host was not identified");
+        async Task<LocalUpdatePreview> Repair()
+        {
+            var check = await service.PreviewRepairAsync(snapshot, path, progress, token);
+            Check(check.Preview is { IsRepair: true }, "missing repair consent: " + check.Message);
+            return check.Preview;
+        }
+        (await Repair()).Dispose();
+        Check(platform.InstallRequests == 1 && Directory.GetDirectories(cache, "import-*").Length == 0,
+            "cancel did not discard the preview");
+        var held = await Repair();
+        platform.Blocked = true;
+        Check(!(await service.InstallLocalUpdateAsync(held, token)).Succeeded && platform.InstallRequests == 1,
+            "pending maintenance allowed a repair");
+        platform.Blocked = false;
+        held = await Repair();
+        platform.ToolsRunning = platform.SupportsRunningUpgrade = true;
+        Check(!(await service.InstallLocalUpdateAsync(held, token)).Succeeded && platform.InstallRequests == 1,
+            "repair tried a running upgrade");
+        platform.ToolsRunning = false;
+        platform.DeclineWindows = true;
+        Check((await service.InstallLocalUpdateAsync(await Repair(), token)).Outcome == LocalSoftwareOutcome.CanceledBeforeNative &&
+            !File.Exists(host), "repair ignored Windows cancellation");
+        platform.DeclineWindows = false;
+        platform.SkipWrite = true;
+        Check((await service.InstallLocalUpdateAsync(await Repair(), token)).Outcome == LocalSoftwareOutcome.NeedsInspection,
+            "registration alone confirmed repair");
+        platform.SkipWrite = false;
+        held = await Repair();
+        File.Delete(path);
+        Check((await service.InstallLocalUpdateAsync(held, token)).Succeeded && File.Exists(host) &&
+            !platform.LastLocalUpgrade && File.ReadAllText(binding) == originalBinding && networkCalls == 0 &&
+            !(await service.InstallLocalUpdateAsync(held, token)).Succeeded &&
+            Directory.GetDirectories(cache, "import-*").Length == 0, "offline repair lost data, consent or staging isolation");
+        Console.WriteLine("PASS signed offline repair: exact version, healthy skip, blocked handoff, consent and readback.");
     }
 }

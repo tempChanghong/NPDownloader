@@ -25,6 +25,8 @@ namespace NPDownloader.Core
         {
             InstallationState = local.State;
             InstalledVersion = local.Installation?.Version;
+            Original = local.Installation;
+            InstallationIssue = local.InstallationIssue;
             Latest = latest;
             PackageReady = packageReady;
             BlockReason = local.BlockReason;
@@ -34,6 +36,8 @@ namespace NPDownloader.Core
         }
 
         public string InstallationState { get; }
+        internal InnoInstallation? Original { get; }
+        public string? InstallationIssue { get; }
         public string? InstalledVersion { get; }
         public LocalRelease? Latest { get; }
         public bool HasUpdate => InstalledVersion is { } installed && Latest is { } latest && Version.Parse(latest.Version) > Version.Parse(installed);
@@ -195,6 +199,9 @@ namespace NPDownloader.Core
             WindowsFileLease.MarkInternetDownload(installer);
             var live = _platform.Inspect();
             bool localUpgrade = WindowsLocalSoftware.CheckInstallHandoff(live, before, verified);
+            if (before?.Version == version && (expectedReleaseIdentity is null ||
+                PackageVerifier.VerifyInstalledFiles(before, version, verified.PackageManifestSha256)))
+                return new("安装状态已变化，请重新检查。未启动修复。");
             token.ThrowIfCancellationRequested();
             var attempt = new LocalSoftwareAttempt(version, before?.Root, verified.PackageManifestSha256);
             return RunNative(attempt, (starting, started) => _platform.Install(verified, before, starting, started), stage, localUpgrade);

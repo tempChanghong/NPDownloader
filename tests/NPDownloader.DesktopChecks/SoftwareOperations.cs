@@ -310,6 +310,42 @@ internal static partial class Program
                     Visible(open) && !Visible(next) && !Visible(update),
                     "the verified update warns about restart and offers Open without another install");
                 RefreshAndReturn("文件已更新，启动待核对");
+                platform.ToolsRunning = false;
+                File.Delete(Path.Combine(scratch, "installed", "app", "Host", "NPEduTools.Host.exe"));
+                platform.Diagnose = true;
+                Click(refresh);
+                var repairDetails = Part<Button>(view, "RepairDetailsButton");
+                WaitFor(() => Visible(repairDetails) && repairDetails.IsEnabled, "detected missing host");
+                Check(!Visible(open) && !Visible(resultPanel) &&
+                    Part<TextBlock>(view, "StatusSummaryText").Text.Contains("文件缺失"),
+                    "damaged install replaces Open and stale success with a diagnosis");
+                softwareScroll.ScrollToTop();
+                Layout(root, new Size(700, 500));
+                Shot(root, new Size(700, 500), 144, output, "repair-issue");
+                Click(repairDetails);
+                Check(Part<TextBlock>(view, "RepairDetailsText").Text.Contains("NPEduTools.Host.exe"),
+                    "repair panel identifies the missing file");
+                Layout(root, new Size(700, 500));
+                Shot(root, new Size(700, 500), 144, output, "repair-details");
+                platform.Files.Remove("package-manifest.json");
+                WriteFixturePackage(media, latest, signingKey, platform.Files);
+                File.Move(Path.Combine(media, OfflineToolsRelease.ArchiveName), updateFile);
+                CallWith(view, "PreparePackageAsync", updateFile, true);
+                WaitFor(() => Visible(localConfirm) && localInstall.IsEnabled, "repair asks for consent");
+                Check((string)localInstall.Content == "修复安装" && platform.Installs == 2 &&
+                    Part<TextBlock>(view, "LocalUpdateHintText").Text.Contains("NPEduTools.Host.exe"),
+                    "repair shows the affected file and waits for consent");
+                foreach (var size in new[] { new Size(700, 500), new Size(1024, 640) })
+                {
+                    softwareScroll.ScrollToTop();
+                    Layout(root, size);
+                    Check(WithinViewport(localInstall, root, size) && WithinViewport(localCancel, root, size),
+                        $"repair consent fits at {size.Width}x{size.Height}");
+                    Shot(root, size, 144, output, "repair-confirm");
+                }
+                Click(localInstall);
+                WaitFor(() => title.Text == "已确认修复" && Visible(open), "repaired files verified");
+                Check(platform.Installs == 3, "repair uses one handoff");
             }
             finally
             {
@@ -426,13 +462,14 @@ internal static partial class Program
         };
         internal string Version;
         internal int Installs, Uninstalls;
-        internal bool KeepRegistration;
+        internal bool KeepRegistration, Diagnose;
         internal string UninstallProtection = "UNMANAGED";
         internal bool Blocked, ToolsRunning, SupportsRunningUpgrade;
         public LocalInstallation Inspect() => Version is null ? new("NOT_INSTALLED") :
             new("INSTALLED", new InnoInstallation(directory, Version),
                 Blocked ? "fixture already in use" : ToolsRunning ? WindowsLocalSoftware.RunningHint : null,
-                UninstallProtection, SupportsRunningUpgrade);
+                UninstallProtection, SupportsRunningUpgrade, Diagnose ?
+                    WindowsLocalSoftware.InspectComponents(new InnoInstallation(directory, Version)) : null);
         public int Install(VerifiedRelease release, InnoInstallation original, Action starting, Action started)
         {
             starting();

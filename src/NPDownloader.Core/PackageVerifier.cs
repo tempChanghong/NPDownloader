@@ -83,14 +83,26 @@ namespace NPDownloader.Core
         {
             return VerifyMetadata(directory, out var lines) == identity && VerifyInstalledFiles(installed, lines[3], lines[5]);
         }
-        internal static bool VerifyInstalledFiles(InnoInstallation installed, string version, string manifestHash)
+        internal static bool VerifyInstalledFiles(InnoInstallation installed, string version, string manifestHash) =>
+            VerifyInstalledFiles(installed, version, manifestHash, out _);
+
+        internal static bool VerifyInstalledFiles(InnoInstallation installed, string version, string manifestHash,
+            out string failedFile)
         {
+            failedFile = "package-manifest.json";
             if (installed == null || installed.Version != version) return false;
             try
             {
-                var bytes = FileSafety.Read(FileSafety.Member(installed.Root, "package-manifest.json"), ManifestLimit);
+                var bytes = FileSafety.Read(FileSafety.Member(installed.Root, failedFile), ManifestLimit);
                 var entries = ParseManifest(bytes, manifestHash);
-                return entries.All(entry => Matches(FileSafety.Member(installed.Root, entry.path), entry));
+                foreach (var entry in entries)
+                {
+                    string path = FileSafety.Member(installed.Root, entry.path);
+                    failedFile = Path.GetFileName(path);
+                    if (!Matches(path, entry)) return false;
+                }
+                failedFile = null;
+                return true;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is UpdateException ||
                 e is SerializationException || e is XmlException) { return false; }
