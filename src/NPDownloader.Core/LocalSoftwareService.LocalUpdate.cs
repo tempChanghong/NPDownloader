@@ -38,7 +38,8 @@ namespace NPDownloader.Core
         public string InstalledVersion => Original.Version;
         public string TargetVersion { get; }
         public string FileName { get; }
-        public bool IsRepair => InstalledVersion == TargetVersion;
+        public bool IsReinstall => Original.ReinstallReason != null;
+        public bool IsRepair => !IsReinstall && InstalledVersion == TargetVersion;
         public string? FailedFile { get; }
         internal bool Temporary { get; }
         public bool SupportsRunningUpgrade { get; }

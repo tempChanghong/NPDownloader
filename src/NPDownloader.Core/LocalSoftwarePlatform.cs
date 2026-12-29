@@ -23,7 +23,7 @@ namespace NPDownloader.Core
         internal bool SupportsRunningUpgrade { get; } = supportsRunningUpgrade;
         internal string? InstallationIssue { get; } = installationIssue;
         internal bool WaitingForToolsExit => BlockReason == WindowsLocalSoftware.RunningHint;
-        internal bool CanStartInstall => State is "NOT_INSTALLED" or "INSTALLED" &&
+        internal bool CanStartInstall => State is "NOT_INSTALLED" or "INSTALLED" or "REINSTALL" &&
             (BlockReason is null || (WaitingForToolsExit && SupportsRunningUpgrade));
     }
 
@@ -48,20 +48,77 @@ namespace NPDownloader.Core
         {
             try
             {
-                var installed = InnoInstallation.Detect();
+                if (!Environment.Is64BitOperatingSystem) return new("UNKNOWN", blockReason: UnknownHint);
+                using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var installer = machine.OpenSubKey(InnoInstallation.InstallerKey);
+                using var app = machine.OpenSubKey(InnoInstallation.UninstallKey);
+                var installed = ReadLocalInstallation(app != null, app?.GetValue("Publisher"), app?.GetValue("InstallLocation"),
+                    app?.GetValue("Inno Setup: App Path"), installer != null, installer?.GetValue("InstallerVersion"),
+                    installer?.GetValue("ManagedUninstallRoot"), installer?.GetValue("LocalUpgradeProtocol") is 1);
                 bool running = ProductRunning();
                 if (installed is null)
                     return running ? new("UNKNOWN", blockReason: "检测到正在运行的 NPEduTools，但找不到安装登记。请先核对是否使用了便携版。")
                         : new("NOT_INSTALLED");
-                using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-                using var installer = machine.OpenSubKey(InnoInstallation.InstallerKey);
-                string protection = ReadUninstallProtection(installed, installer);
-                return new("INSTALLED", installed, ManagedOperationPresent() ?
+                bool reinstall = installed.ReinstallReason != null;
+                string protection = reinstall ? "UNKNOWN" : ReadUninstallProtection(installed, installer);
+                return new(reinstall ? "REINSTALL" : "INSTALLED", installed, ManagedOperationPresent() ?
                     "本机已有待处理的学校维护。请到「学校维护」核对后重试。" : running ? RunningHint : null,
-                    protection, installer?.GetValue("LocalUpgradeProtocol") is 1, InspectComponents(installed));
+                    protection, !reinstall && installer?.GetValue("LocalUpgradeProtocol") is 1,
+                    installed.ReinstallReason ?? InspectComponents(installed));
             }
             catch (Exception error) when (IsMachineError(error))
             { return new("UNKNOWN", blockReason: UnknownHint); }
+        }
+
+        internal static InnoInstallation? ReadLocalInstallation(bool registered, object? publisher, object? location,
+            object? appPath, bool marked, object? version, object? managedRoot, bool supportsHandoff)
+        {
+            if (!registered && !marked) return null;
+            if (registered && publisher is not "Novark Power") throw new UpdateException("INSTALLATION_UNSUPPORTED");
+            string? root = null;
+            foreach (var value in new[] { location, appPath, managedRoot })
+            {
+                if (value == null) continue;
+                if (value is not string path) throw new UpdateException("INVALID_PATH");
+                string candidate = FileSafety.DirectoryPath(path);
+                if (root != null && !FileSafety.SamePath(root, candidate)) throw new UpdateException("INVALID_PATH");
+                root = candidate;
+            }
+            if (root == null && !registered && version is string)
+            {
+                // Older version-only markers have no path. Do not infer a custom location.
+                using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var windows = machine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion");
+                if (windows?.GetValue("ProgramFilesDir") is not string programFiles) throw new UpdateException("INVALID_PATH");
+                root = FileSafety.DirectoryPath(Path.Combine(programFiles, "NPEduTools"));
+                if (Directory.Exists(root)) throw new UpdateException("INSTALLATION_UNSUPPORTED");
+            }
+            if (root == null || File.Exists(root)) throw new UpdateException("INVALID_PATH");
+            bool incomplete = !registered || location == null || appPath == null || version == null || !Directory.Exists(root);
+            if (version == null)
+            {
+                // DisplayVersion may be a marketing tag. Prefer actual product binaries.
+                foreach (var relative in new[] { "app/NPEduTools.App.exe", "app/Host/NPEduTools.Host.exe" })
+                {
+                    var file = FileSafety.Member(root, relative);
+                    if (!File.Exists(file)) continue;
+                    var found = FileVersionInfo.GetVersionInfo(file).FileVersion;
+                    if (!FileSafety.ValidVersion(found)) throw new UpdateException("INSTALLATION_UNSUPPORTED");
+                    if (version == null || Version.Parse(found) > Version.Parse((string)version)) version = found;
+                }
+                version ??= "0.0.0.0"; // Neither executable nor a version marker remains.
+            }
+            if (version is not string number || !FileSafety.ValidVersion(number))
+                throw new UpdateException("INSTALLATION_UNSUPPORTED");
+            if (incomplete) return new(root, number, "原安装登记或程序目录不完整。");
+            if (supportsHandoff)
+                foreach (string component in new[] { "app/Guard/svchost.exe", "maintenance/guard-maintenance.ps1",
+                    "app/NPEduTools.App.exe", "app/Host/NPEduTools.Host.exe" })
+                {
+                    var file = new FileInfo(FileSafety.Member(root, component));
+                    if (!file.Exists || file.Length == 0) return new(root, number, $"缺少安装组件 {file.Name}。");
+                }
+            return new(root, number);
         }
 
         // Quick check only. The signed release provides the baseline for a full check.
@@ -81,7 +138,7 @@ namespace NPDownloader.Core
             // Native Setup retains its UAC and busy checks, and the registered path on update.
             var live = Inspect();
             bool localUpgrade = CheckInstallHandoff(live, original, release);
-            if (original is not null && !WindowsInstallAccess.IsProtectedDirectory(original.Root))
+            if (original is not null && !ProtectedDestination(original))
                 throw new UpdateException("UNSAFE_LOCATION");
             Guid id = Guid.NewGuid();
             var setup = CreateInstallStartInfo(release.InstallerPath, original,
@@ -93,6 +150,19 @@ namespace NPDownloader.Core
             if (localUpgrade && exit == 7 && ReadPreparationFailure(id) is { } failure)
                 throw new UpdateException(failure);
             return exit;
+        }
+
+        internal static bool ProtectedDestination(InnoInstallation original)
+        {
+            var directory = new DirectoryInfo(original.Root);
+            if (original.ReinstallReason != null)
+                while (!directory.Exists && directory.Parent != null)
+                {
+                    try { _ = File.GetAttributes(directory.FullName); return false; }
+                    catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
+                    directory = directory.Parent;
+                }
+            return directory.Parent != null && WindowsInstallAccess.IsProtectedDirectory(directory.FullName);
         }
 
         private static string? ReadPreparationFailure(Guid id)
@@ -121,7 +191,7 @@ namespace NPDownloader.Core
             if (!SameInstallation(live, original)) throw new UpdateException("INSTALLATION_CHANGED");
             if (live.BlockReason is not null && !live.WaitingForToolsExit) throw new UpdateException("IN_USE");
             bool newer = original is not null && Version.Parse(release.Version) > Version.Parse(original.Version);
-            bool localUpgrade = newer && live.SupportsRunningUpgrade && release.SupportsRunningUpgrade;
+            bool localUpgrade = newer && original?.ReinstallReason == null && live.SupportsRunningUpgrade && release.SupportsRunningUpgrade;
             if (live.WaitingForToolsExit && !localUpgrade)
                 throw new UpdateException(!newer ? "REPAIR_EXIT_REQUIRED" :
                     live.SupportsRunningUpgrade ? "PACKAGE_EXIT_REQUIRED" : "TOOLS_EXIT_REQUIRED");
@@ -200,7 +270,8 @@ namespace NPDownloader.Core
 
         internal static bool SameInstallation(LocalInstallation live, InnoInstallation? expected) => expected is null
             ? live.State == "NOT_INSTALLED"
-            : live.Installation is { } installed && live.State == "INSTALLED" && installed.Version == expected.Version &&
+            : live.Installation is { } installed && live.State == (expected.ReinstallReason == null ? "INSTALLED" : "REINSTALL") &&
+              installed.ReinstallReason == expected.ReinstallReason && installed.Version == expected.Version &&
               FileSafety.SamePath(installed.Root, expected.Root);
 
         private static bool ProductRunning()

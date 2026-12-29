@@ -33,6 +33,10 @@ namespace NPDownloader.Core
         public const string InstallerKey = @"SOFTWARE\NPEduTools\Installer";
         public string Root { get; }
         public string Version { get; }
+        // Set only by interactive inventory. Never relax Detect() for managed operations.
+        internal string ReinstallReason { get; }
+        internal InnoInstallation(string root, string version, string reason) : this(root, version) =>
+            ReinstallReason = reason;
         public string GetHostExecutablePath() => FileSafety.Member(Root, "app/Host/NPEduTools.Host.exe");
 
         public InnoInstallation(string root, string version)

@@ -350,6 +350,16 @@ internal static partial class Program
                 Click(localInstall);
                 WaitFor(() => title.Text == "已确认修复" && Visible(open), "repaired files verified");
                 Check(platform.Installs == 3, "repair uses one handoff");
+                platform.Partial = true;
+                Click(refresh);
+                WaitFor(() => Visible(repairDetails) && (string)repairDetails.Content == "重新安装", "partial install offers reinstall");
+                Check(!Visible(open) && !Visible(update), "no ordinary actions on remnants");
+                Click(repairDetails);
+                CallWith(view, "PreparePackageAsync", updateFile, true);
+                WaitFor(() => Visible(localConfirm) && localInstall.IsEnabled, "reinstall requires consent");
+                Check((string)localInstall.Content == "重新安装" && platform.Installs == 3, "same-version reinstall confirmation");
+                Click(localInstall);
+                WaitFor(() => title.Text == "已确认重新安装" && Visible(open), "reinstall confirms registration and files");
             }
             finally
             {
@@ -466,10 +476,11 @@ internal static partial class Program
         };
         internal string Version;
         internal int Installs, Uninstalls;
-        internal bool KeepRegistration, Diagnose;
+        internal bool KeepRegistration, Diagnose, Partial;
         internal string UninstallProtection = "UNMANAGED";
         internal bool Blocked, ToolsRunning, SupportsRunningUpgrade;
         public LocalInstallation Inspect() => Version is null ? new("NOT_INSTALLED") :
+            Partial ? new("REINSTALL", new InnoInstallation(directory, Version, "missing"), null, "UNKNOWN", false, "missing") :
             new("INSTALLED", new InnoInstallation(directory, Version),
                 Blocked ? "fixture already in use" : ToolsRunning ? WindowsLocalSoftware.RunningHint : null,
                 UninstallProtection, SupportsRunningUpgrade, Diagnose ?
@@ -487,6 +498,7 @@ internal static partial class Program
             }
             Installs++;
             Version = Target;
+            Partial = false;
             return 0;
         }
         public int Uninstall(InnoInstallation installation, Action starting, Action started, Guid? uninstallAttempt = null)

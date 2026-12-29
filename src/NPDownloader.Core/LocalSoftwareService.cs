@@ -36,6 +36,9 @@ namespace NPDownloader.Core
         }
 
         public string InstallationState { get; }
+        public bool NeedsReinstall => InstallationState == "REINSTALL";
+        public bool CanRepairWith(string? target) => target != null && InstalledVersion is { } installed &&
+            (target == installed || (NeedsReinstall && Version.Parse(target) > Version.Parse(installed)));
         internal InnoInstallation? Original { get; }
         public string? InstallationIssue { get; }
         public string? InstalledVersion { get; }
@@ -206,7 +209,7 @@ namespace NPDownloader.Core
             WindowsFileLease.MarkInternetDownload(installer);
             var live = _platform.Inspect();
             bool localUpgrade = WindowsLocalSoftware.CheckInstallHandoff(live, before, verified);
-            if (before?.Version == version && (expectedReleaseIdentity is null ||
+            if (before?.ReinstallReason == null && before?.Version == version && (expectedReleaseIdentity is null ||
                 PackageVerifier.VerifyInstalledFiles(before, version, verified.PackageManifestSha256)))
                 return new("安装状态已变化，请重新检查。未启动修复。");
             token.ThrowIfCancellationRequested();
@@ -369,7 +372,7 @@ namespace NPDownloader.Core
         private InnoInstallation? RequireExpected(string? version, bool checkBlocked, bool allowRunningUpgrade = false)
         {
             var state = _platform.Inspect();
-            if (state.State == "UNKNOWN") throw new UpdateException("INSTALLATION_UNSUPPORTED");
+            if (state.State is "UNKNOWN" or "REINSTALL") throw new UpdateException("INSTALLATION_UNSUPPORTED");
             if (state.Installation?.Version != version) throw new UpdateException("INSTALLATION_CHANGED");
             if (checkBlocked && state.BlockReason is not null && !(allowRunningUpgrade && state.CanStartInstall))
                 throw new UpdateException(allowRunningUpgrade && state.WaitingForToolsExit ? "TOOLS_EXIT_REQUIRED" : "IN_USE");

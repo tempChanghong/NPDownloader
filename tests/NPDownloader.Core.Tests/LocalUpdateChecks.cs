@@ -147,5 +147,36 @@ internal static partial class Program
             !(await service.InstallLocalUpdateAsync(held, token)).Succeeded &&
             Directory.GetDirectories(cache, "import-*").Length == 0, "offline repair lost data, consent or staging isolation");
         Console.WriteLine("PASS signed offline repair: exact version, healthy skip, blocked handoff, consent and readback.");
+
+        const string publisher = "Novark Power";
+        string removed = Path.Combine(home, "removed Tools");
+        Check(WindowsLocalSoftware.ReadLocalInstallation(false, null, null, null, true, New, removed, true).ReinstallReason != null &&
+            WindowsLocalSoftware.ReadLocalInstallation(true, publisher, removed, removed, false, null, null, false).ReinstallReason != null &&
+            WindowsLocalSoftware.ReadLocalInstallation(true, publisher, install, install, true, New, install, true).ReinstallReason.Contains("svchost"),
+            "partial registration, removed directory or missing guardian did not expose reinstall");
+        Reject(() => WindowsLocalSoftware.ReadLocalInstallation(true, "foreign", install, install, false, null, null, false), "foreign publisher");
+        Reject(() => WindowsLocalSoftware.ReadLocalInstallation(true, publisher, install, removed, true, New, install, true), "mixed roots");
+        Reject(() => WindowsLocalSoftware.ReadLocalInstallation(false, null, null, null, true, "bad", removed, true), "invalid marker");
+        platform.Partial = true;
+        snapshot = await service.ReadLocalAsync(token);
+        Check(snapshot.NeedsReinstall && !service.OpenInstalled(New).Succeeded &&
+            !(await service.UninstallAsync(New, token)).Succeeded, "partial install permitted ordinary actions");
+        File.WriteAllBytes(path, Bundle(old));
+        Check((await service.PreviewRepairAsync(snapshot, path, progress, token)).Preview == null, "downgrade offered");
+        File.WriteAllBytes(path, Bundle(next));
+        held = (await service.PreviewRepairAsync(snapshot, path, progress, token)).Preview;
+        Check(held is { IsReinstall: true }, "registration-only damage skipped");
+        platform.Partial = false;
+        Check(!(await service.InstallLocalUpdateAsync(held, token)).Succeeded, "stale reinstall after external repair");
+        platform.Partial = true;
+        platform.SkipWrite = true;
+        held = (await service.PreviewRepairAsync(snapshot, path, progress, token)).Preview;
+        Check(!(await service.InstallLocalUpdateAsync(held, token)).Succeeded, "incomplete registration confirmed");
+        platform.SkipWrite = false;
+        platform.SeedRegisteredInstallation();
+        held = (await service.PreviewRepairAsync(await service.ReadLocalAsync(token), path, progress, token)).Preview;
+        Check(held is { IsReinstall: true } && (await service.InstallLocalUpdateAsync(held, token)).Succeeded &&
+            !platform.LastLocalUpgrade && File.ReadAllText(binding) == originalBinding && networkCalls == 0, "newer reinstall failed");
+        Console.WriteLine("PASS incomplete Tools registration: signed reinstall, idle only, recheck and readback.");
     }
 }

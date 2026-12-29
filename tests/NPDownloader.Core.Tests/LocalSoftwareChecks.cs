@@ -281,7 +281,9 @@ internal static partial class Program
         internal string HandoffFailure;
         internal bool Blocked, Unknown, CancelUninstall, SkipWrite, LocksVerified, DeclineWindows;
         internal bool ToolsRunning, SupportsRunningUpgrade, LastLocalUpgrade, HideRegistrationAfterInstall;
+        internal bool Partial;
         public LocalInstallation Inspect() => Unknown ? new("UNKNOWN") :
+            Partial ? new("REINSTALL", new InnoInstallation(root, _version, "missing registration"), Blocked ? "busy" : null) :
             _version == null ? new("NOT_INSTALLED") : new("INSTALLED", new InnoInstallation(root, _version),
                 Blocked ? "occupied" : ToolsRunning ? WindowsLocalSoftware.RunningHint : null, "UNMANAGED", SupportsRunningUpgrade);
 
@@ -305,6 +307,7 @@ internal static partial class Program
                 return InstallExit;
             var release = verified.Version == Old ? old : next;
             release.Install(root);
+            Partial = false;
             _version = release.Version;
             if (HideRegistrationAfterInstall) Unknown = true;
             return InstallExit;
