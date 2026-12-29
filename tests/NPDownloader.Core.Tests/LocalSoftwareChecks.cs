@@ -127,7 +127,8 @@ internal static partial class Program
         platform.CancelUninstall = false;
         offline = false;
 
-        version = New; package = Bundle(next);
+        byte[] listedUpdate = Bundle(next);
+        version = New; package = listedUpdate;
         var update = await service.ReadAsync(token);
         Check(update.HasUpdate && update.Latest.Version == New, "older installed version missing update");
         cutDownload = true;
@@ -188,8 +189,8 @@ internal static partial class Program
         Check(!(await service.InstallAsync(wrongSigner.Latest, null, progress, token)).Succeeded && platform.Installs == 3,
             "catalog digest bypassed the pinned test publisher");
 
-        // Restore the listed package before exercising Windows installer outcomes.
-        package = Bundle(next);
+        // Rebuilding the ZIP can change entry timestamps and invalidate update.Latest's digest.
+        package = listedUpdate;
         int launchesBeforeFailure = platform.InstallRequests;
         platform.InstallExit = 2;
         var setupCanceled = await service.InstallAsync(update.Latest, null, progress, token);
