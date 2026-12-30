@@ -18,6 +18,22 @@ internal static partial class Program
     private static readonly string Digest = new string('a', 64);
     private const string Origin = "https://kv.long-school-name.example:8443";
 
+    private static void CheckRestoredVersionFrame()
+    {
+        static string Read(byte[] frame)
+        {
+            using var stream = new System.IO.MemoryStream(frame);
+            return HostPipe.ReadVersionFrameAsync(stream, default).GetAwaiter().GetResult();
+        }
+        static byte[] Frame(string text) => new[] { (byte)text.Length }.Concat(System.Text.Encoding.ASCII.GetBytes(text)).ToArray();
+        if (Read(Frame("1.2.0.5")) != "1.2.0.5" || Read(Frame("01.2.0.5")) != null ||
+            Read(Frame("1.2.3")) != null || Read(new byte[] { 129 }) != null || Read(new byte[] { 0 }) != null)
+            throw new InvalidOperationException("Invalid running version frame accepted.");
+        try { Read(new byte[] { 7, 49 }); throw new InvalidOperationException("Truncated version accepted."); }
+        catch (System.IO.EndOfStreamException) { }
+        Console.WriteLine("PASS read-only Host version frame");
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -35,6 +51,7 @@ internal static partial class Program
             Directory.CreateDirectory(evidence);
             if (toolsOnly)
             {
+                CheckRestoredVersionFrame();
                 CheckSoftwareOperations(evidence);
                 return 0;
             }

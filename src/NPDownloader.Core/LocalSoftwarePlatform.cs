@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using System.Diagnostics;
 using System.IO;
+using System.Management;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
@@ -292,32 +293,38 @@ namespace NPDownloader.Core
         private static string? RuntimeBlock(string? root)
         {
             using var current = Process.GetCurrentProcess();
-            var instances = new List<(string Name, string? Image, int Session)>();
-            foreach (string name in new[] { AppName, HostName, "NPEduTools.Recorder", "NPEduTools.Admin",
-                "NPEduTools.ClassIsland.Admin", "NPEduTools.PowerPoint.Diagnostics", "NPEduTools.Camera", "NPEduTools.Cli" })
+            var instances = new List<(string Name, string? Image, int Session, int Id, int Parent)>();
+            // A single process snapshot keeps parent links consistent as ClassIsland probes rotate.
+            try
             {
-                var processes = Process.GetProcessesByName(name);
-                try
+                using var query = new ManagementObjectSearcher(
+                    "SELECT Name,ProcessId,ParentProcessId,SessionId FROM Win32_Process WHERE Name LIKE 'NPEduTools.%'");
+                using var snapshot = query.Get();
+                foreach (ManagementObject item in snapshot)
                 {
-                    foreach (var process in processes)
+                    using (item)
                     {
-                        using var handle = OpenProcess(0x1000, false, process.Id);
+                        string name = Path.GetFileNameWithoutExtension((string)item["Name"]);
+                        int pid = Convert.ToInt32(item["ProcessId"]);
+                        using var handle = OpenProcess(0x1000, false, pid);
                         var path = new StringBuilder(32768);
                         int size = path.Capacity;
                         if (handle.IsInvalid || !QueryFullProcessImageName(handle, 0, path, ref size)) return RuntimeHint;
-                        instances.Add((name, path.ToString(), process.SessionId));
+                        instances.Add((name, path.ToString(), Convert.ToInt32(item["SessionId"]), pid,
+                            Convert.ToInt32(item["ParentProcessId"])));
                     }
                 }
-                finally { foreach (var process in processes) process.Dispose(); }
             }
+            catch (Exception e) when (e is ManagementException or COMException) { return RuntimeHint; }
             return ClassifyRuntime(root, current.SessionId, instances);
         }
 
         // Matching paths alone cannot establish account ownership. Setup checks both SIDs and tasks.
         internal static string? ClassifyRuntime(string? root, int session,
-            IEnumerable<(string Name, string? Image, int Session)> instances)
+            IEnumerable<(string Name, string? Image, int Session, int Id, int Parent)> instances)
         {
-            int apps = 0, hosts = 0;
+            int apps = 0;
+            var hosts = new Dictionary<int, int>();
             foreach (var instance in instances)
             {
                 if (session <= 0 || root is null || instance.Session != session || string.IsNullOrEmpty(instance.Image))
@@ -328,10 +335,24 @@ namespace NPDownloader.Core
                 if (!string.Equals(instance.Image, Path.Combine(root, relative), StringComparison.OrdinalIgnoreCase))
                     return RuntimeHint;
                 if (instance.Name == AppName) apps++;
-                else hosts++;
+                else if (hosts.ContainsKey(instance.Id)) return RuntimeHint;
+                else hosts.Add(instance.Id, instance.Parent);
             }
-            if (apps == 0 && hosts == 0) return null;
-            return apps == 1 && hosts == 1 ? RunningHint : RuntimeHint;
+            if (apps == 0 && hosts.Count == 0) return null;
+            if (apps != 1 || hosts.Count == 0) return RuntimeHint;
+            // Only accept a single root with direct children as a candidate. Elevated Setup
+            // rechecks worker arguments, creation times and owners before requesting a stop.
+            int? primary = null;
+            foreach (var entry in hosts)
+            {
+                if (hosts.ContainsKey(entry.Value)) continue;
+                if (primary.HasValue) return RuntimeHint;
+                primary = entry.Key;
+            }
+            if (!primary.HasValue) return RuntimeHint;
+            foreach (var entry in hosts)
+                if (entry.Key != primary && entry.Value != primary) return RuntimeHint;
+            return RunningHint;
         }
 
         private static bool ManagedOperationPresent()

@@ -297,9 +297,10 @@ namespace NPDownloader.Core
         private async Task<LocalSoftwareResult> CheckRestoredHostAsync(LocalSoftwareResult result, IProgress<LocalSoftwareStage>? stage)
         {
             if (result.Attempt is not { ExpectHost: true } attempt) return result;
-            // Only a late failure can have interrupted a running pair. A probe never proves installation.
+            // SNAPSHOT also covers the exclusive-open check after EXITED. Probe the old
+            // pair in either case. A reply never proves installation or changes the failure.
             if (!result.Succeeded && (attempt.ResultCode is not ("LOCAL_UPGRADE_RECOVERY" or "LOCAL_UPGRADE_EXIT_TIMEOUT"
-                    or "LOCAL_UPGRADE_CHECK_RELEASE") || result.Observed is not { State: "INSTALLED", Installation: { } original }
+                    or "LOCAL_UPGRADE_CHECK_RELEASE" or "LOCAL_UPGRADE_SNAPSHOT") || result.Observed is not { State: "INSTALLED", Installation: { } original }
                 || original.Version != attempt.OriginalVersion || attempt.OriginalRoot is null
                 || !FileSafety.SamePath(original.Root, attempt.OriginalRoot))) return result;
             string? expected = result.Succeeded ? attempt.Version : attempt.OriginalVersion;

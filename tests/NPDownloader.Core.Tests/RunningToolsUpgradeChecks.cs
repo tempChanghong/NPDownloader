@@ -15,15 +15,19 @@ internal static partial class Program
 {
     private static async Task VerifyRunningToolsUpgradeAsync(string home, RSA key, Release old, Release legacyTarget)
     {
-        string Runtime(params (string, string, int)[] instances) => WindowsLocalSoftware.ClassifyRuntime(home, 7, instances);
-        var app = ("NPEduTools.App", Path.Combine(home, @"app\NPEduTools.App.exe"), 7);
-        var host = ("NPEduTools.Host", Path.Combine(home, @"app\host\NPEduTools.Host.exe"), 7);
+        string Runtime(params (string, string, int, int, int)[] instances) => WindowsLocalSoftware.ClassifyRuntime(home, 7, instances);
+        var app = ("NPEduTools.App", Path.Combine(home, @"app\NPEduTools.App.exe"), 7, 11, 1);
+        var host = ("NPEduTools.Host", Path.Combine(home, @"app\host\NPEduTools.Host.exe"), 7, 12, 1);
         Check(Runtime() is null && Runtime(app, host) == WindowsLocalSoftware.RunningHint, "idle or owned pair misclassified");
+        var probe = (host.Item1, host.Item2, 7, 13, 12);
+        Check(Runtime(app, probe, host, (host.Item1, host.Item2, 7, 14, 12)) == WindowsLocalSoftware.RunningHint,
+            "ClassIsland child processes were counted as duplicate Host instances");
         foreach (var hint in new[] { Runtime(app), Runtime(host), Runtime(app, host, host),
-            Runtime(app, (host.Item1, host.Item2, 8)), Runtime(app, (host.Item1, null, 7)),
-            Runtime(host, (app.Item1, home + @"-copy\app\NPEduTools.App.exe", 7)) })
+            Runtime(app, host, (host.Item1, host.Item2, 7, 13, 1)), Runtime(app, host, probe, (host.Item1, host.Item2, 7, 14, 13)),
+            Runtime(app, (host.Item1, host.Item2, 8, 12, 1)), Runtime(app, (host.Item1, null, 7, 12, 1)),
+            Runtime(host, (app.Item1, home + @"-copy\app\NPEduTools.App.exe", 7, 11, 1)) })
             Check(hint == WindowsLocalSoftware.RuntimeHint, "ambiguous runtime permitted automatic handoff");
-        Check(Runtime(app, host, ("NPEduTools.Recorder", "recorder.exe", 7))?.Contains("录制") == true,
+        Check(Runtime(app, host, ("NPEduTools.Recorder", "recorder.exe", 7, 15, 1))?.Contains("录制") == true,
             "active recording tool not identified");
 
         // Save an inert PE with a real FileDescription resource so both Windows' version reader
@@ -145,7 +149,7 @@ internal static partial class Program
             ("TIMEOUT", "超时"), ("UNAVAILABLE", "原桌面"), ("CHECK_RELEASE", "组件") })
         {
             probes = 0;
-            bool late = stage is "RECOVERY" or "CHECK_RELEASE" or "EXIT_TIMEOUT";
+            bool late = stage is "RECOVERY" or "CHECK_RELEASE" or "EXIT_TIMEOUT" or "SNAPSHOT";
             service.ReadHostVersionAsync = _ => { probes++; return Task.FromResult(New); };
             platform.HandoffFailure = WindowsLocalSoftware.PreparationFailure(id, id.ToString("N") + ":" + stage);
             var failed = await service.InstallAsync(snapshot.Latest, Old, progress, token);

@@ -16,15 +16,59 @@ namespace NPDownloader.App
 
         internal static async Task<string?> ReadRestoredVersionAsync(CancellationToken token)
         {
-            // Setup can observe the process before its authenticated pipe is listening.
-            for (int i = 0; i < 3; i++)
+            // Setup can observe the process before the pipes are listening. Both
+            // routes share the caller's eight-second deadline and bounded retries.
+            bool readOnly = false;
+            for (int i = 0; i < 4; i++)
             {
-                try { return (await ExchangeAsync("software.update.status", null, token).ConfigureAwait(false)).RunningVersion; }
-                catch (UpdatePipeException error) when (i < 2 && error.Code is "HOST_UNAVAILABLE" or "HOST_RESPONSE_UNAVAILABLE")
+                try
+                {
+                    if (!readOnly)
+                    {
+                        try { return (await ExchangeAsync("software.update.status", null, token).ConfigureAwait(false)).RunningVersion; }
+                        catch (UpdatePipeException error) when (error.Code == "HOST_ACCESS_DENIED")
+                        { readOnly = true; }
+                    }
+                    return await ReadVersionProbeAsync(token).ConfigureAwait(false);
+                }
+                catch (UpdatePipeException error) when (i < 3 && error.Code is "HOST_UNAVAILABLE" or "HOST_RESPONSE_UNAVAILABLE")
                 { await Task.Delay(500, token).ConfigureAwait(false); }
                 catch (UpdatePipeException) { return null; }
             }
             return null;
+        }
+
+        internal static async Task<string?> ReadVersionFrameAsync(Stream pipe, CancellationToken token)
+        {
+            var size = new byte[1];
+            await ReadExactAsync(pipe, size, token).ConfigureAwait(false);
+            if (size[0] is 0 or > 128) return null;
+            var data = new byte[size[0]];
+            await ReadExactAsync(pipe, data, token).ConfigureAwait(false);
+            string text = System.Text.Encoding.ASCII.GetString(data);
+            return Version.TryParse(text, out var value) && value.Revision >= 0 && value.ToString(4) == text ? text : null;
+        }
+
+        private static async Task<string?> ReadVersionProbeAsync(CancellationToken token)
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            using var process = Process.GetCurrentProcess();
+            int session = process.SessionId;
+            using var pipe = new NamedPipeClientStream(".", $"NPEduTools.v1.{identity.User!.Value}.{session}.running-version",
+                PipeDirection.In, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+            using var interrupt = token.Register(pipe.Dispose);
+            try
+            {
+                await pipe.ConnectAsync(1400, token).ConfigureAwait(false);
+                using var peer = HostPipePeer.Authenticate(pipe.SafePipeHandle, session);
+                return await ReadVersionFrameAsync(pipe, token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is IOException or TimeoutException or ObjectDisposedException)
+            {
+                token.ThrowIfCancellationRequested();
+                throw new UpdatePipeException("HOST_RESPONSE_UNAVAILABLE");
+            }
+            catch (UnauthorizedAccessException) { return null; }
         }
 
         internal static Task<HostUpdate> GetAsync(Guid? enrollment, CancellationToken cancellation) =>
